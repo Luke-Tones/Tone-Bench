@@ -2,7 +2,7 @@
 
 A browser-based editor and tone coach for the Line 6 POD Go. No install needed.
 
-**Open it:** https://luke-tones.github.io/tone-bench/ in Chrome or Edge on a computer, or Chrome on Android.
+**Open it:** https://luke-tones.github.io/Tone-Bench/ in Chrome or Edge on a computer, or Chrome on Android.
 
 > **Not yet tested on a real POD Go.** It has only run against a simulated pedal. Press **Back up** before changing anything.
 
