@@ -1,6 +1,7 @@
 /* ---------- Coach: turns "it sounds harsh" into exact changes ---------- */
 const INPUT={name:'Input',params:[{key:'Noise Gate',min:false,max:true,vt:2},{key:'Threshold',min:-96,max:0,vt:1,ctl:{s:1,f:[[-1e9,1e9,'%.0f dB',1]]}},{key:'Decay',min:0,max:1,vt:1,ctl:{s:10,f:[[-1e9,1e9,'%.1f',1]]}}]};
-const snapState=pr=>({snap:pr.snap,snaps:pr.snaps.map(s=>[...s.on]),inVals:pr.inVals&&[...pr.inVals],blocks:pr.blocks.map(b=>({...b,vals:b.vals&&[...b.vals]}))});
+const snapState=pr=>{const par={};for(const[k,v]of Object.entries(pr.par||{})){const[r,i]=k.split(':').map(Number),b=pr.blocks.find(b=>b.raw===r);if(!b?.vals)continue;par[k]=[...v];par[k][pr.snap]=b.vals[i]}
+  return{snap:pr.snap,snaps:pr.snaps.map(s=>[...s.on]),par,ctl:{...pr.ctl},fs:{...pr.fs},inVals:pr.inVals&&[...pr.inVals],blocks:pr.blocks.map(b=>({...b,vals:b.vals&&[...b.vals]}))}};
 const modelOf=b=>b&&!b.empty?MODELS.get(b.id):null;
 /** The same preset as if it were already in state t. */
 const withState=(pr,t)=>({...pr,...t,snaps:pr.snaps.map((s,i)=>({...s,on:t.snaps?.[i]||s.on}))});
@@ -79,32 +80,47 @@ function fitTone(t,pickup,out){
   if(out==='pa'){if(cab){cab.params.HighCut=Math.min(7600,cab.params.HighCut);cab.params.LowCut=Math.max(100,cab.params.LowCut)}for(const b of c.blocks.filter(b=>b.m.cat==='Reverb'))if(b.params.Mix)b.params.Mix*=.88}
   return c;
 }
-/** Make the pedal match a saved state, sending only what differs. */
+/** Make the pedal match a saved state, sending only what differs. Answers true if the pedal should be read again. */
 async function applyState(pd,pr,t){
   if(t.snap!==pr.snap){await pd.snapshot(t.snap);await sleep(80);Object.assign(pr,readPreset(await pd.current()))}
-  let struct=false;const refused=t.refused=[];
+  let struct=false,varied=false,moved=false;const refused=t.refused=[],soft=async(what,f)=>{try{await f()}catch(e){if(e instanceof Gone)throw e;refused.push(what)}},label=(n,i)=>(modelOf(n)?.name||'Effect')+' '+pretty(modelOf(n)?.params[i]?.key||'setting');
   if(t.inVals&&pr.inVals)for(let i=0;i<t.inVals.length;i++)if(num(t.inVals[i])!==num(pr.inVals[i])){await pd.param(0,i,t.inVals[i]);pr.inVals[i]=t.inVals[i]}
   for(const n of t.blocks)if(n.empty){const c=pr.blocks.find(b=>b.raw===n.raw);if(c&&!c.empty){await pd.remove(n.raw);struct=true;c.empty=true}}
+  // knobs that should stop following the snapshots, before their values are set for all
+  if(t.par)for(const k of Object.keys(pr.par||{})){const[r,i]=unKey(k),n=t.blocks.find(b=>b.raw===r),c=pr.blocks.find(b=>b.raw===r);if(k in t.par||!sameBlock(n,c))continue;await pd.unassign(r,i);delete pr.par[k];c.vals[i]=null;varied=true}
   for(const n of t.blocks){if(n.empty)continue;const c=pr.blocks.find(b=>b.raw===n.raw);let fresh=false;
     if(c.empty||c.id!==n.id){await pd.model(n.raw,n.id);await sleep(60);fresh=struct=true}
-    for(let i=0;i<n.vals.length;i++)if(fresh||num(c.vals[i])!==num(n.vals[i])){const x=i>=n.main;try{await pd.param(n.raw,x?i-n.main:i,n.vals[i],x)}catch(e){if(!fresh||e instanceof Gone)throw e;refused.push((modelOf(n)?.name||'Effect')+' '+pretty(modelOf(n)?.params[i]?.key||'setting'))}}
+    for(let i=0;i<n.vals.length;i++)if(fresh||num(c.vals[i])!==num(n.vals[i])){const x=i>=n.main;try{await pd.param(n.raw,x?i-n.main:i,n.vals[i],x)}catch(e){if(!fresh||e instanceof Gone)throw e;refused.push(label(n,i))}}
     if(fresh||c.on!==n.on)await pd.bypass(n.raw,n.on);
     Object.assign(c,{...n,vals:[...n.vals]});const s=pr.snaps[pr.snap];if(s)s.on[n.raw]=n.on}
-  if(t.snaps){ // on and off in the other snapshots
-    if(struct){await sleep(60);pr.snaps=readPreset(await pd.current()).snaps}
-    let moved=false;for(let i=0;i<t.snaps.length;i++){if(i===t.snap||!pr.snaps[i])continue;const d=t.blocks.filter(n=>!n.empty&&t.snaps[i][n.raw]!=null&&pr.snaps[i].on[n.raw]!==t.snaps[i][n.raw]);if(!d.length)continue;
-      moved=true;await pd.snapshot(i);await sleep(50);for(const n of d){await pd.bypass(n.raw,t.snaps[i][n.raw]);pr.snaps[i].on[n.raw]=t.snaps[i][n.raw]}}
+  if(struct){await sleep(60);const q=readPreset(await pd.current());Object.assign(pr,{snaps:q.snaps,par:q.par,ctl:q.ctl,fs:q.fs})}
+  const live=r=>t.blocks.find(b=>b.raw===r&&!b.empty);
+  if(t.par)for(const k of Object.keys(t.par)){const[r,i]=unKey(k);if(!live(r)||k in pr.par&&!t.assign?.includes(k))continue;await pd.assign(r,i);pr.par[k]=t.par[k].map((v,s)=>s===t.snap?v:null);varied=true}
+  // a new effect in a slot starts without the old one's pedal and switch assignments
+  if(struct&&t.ctl)for(const[k,c]of Object.entries(t.ctl)){const[r,i]=unKey(k);if(live(r)&&!pr.ctl[k])await soft('pedal control of '+label(live(r),i),async()=>{await pd.assign(r,i,c.num,c.min,c.max);pr.ctl[k]=c})}
+  if(struct&&t.fs){for(const r of Object.keys(pr.fs).map(Number))if(live(r)&&t.fs[r]!==pr.fs[r])await soft('footswitch',async()=>{await pd.unfoot(r,pr.fs[r]);delete pr.fs[r]});
+    for(const r of Object.keys(t.fs).map(Number))if(live(r)&&t.fs[r]!==pr.fs[r])await soft('footswitch for '+modelOf(live(r))?.name,async()=>{await pd.footswitch(r,t.fs[r]);pr.fs[r]=t.fs[r]})}
+  // what differs in the other snapshots: step through those, then come back
+  if(t.snaps){for(let i=0;i<t.snaps.length;i++){if(i===t.snap||!pr.snaps[i])continue;
+      const d=t.blocks.filter(n=>!n.empty&&t.snaps[i][n.raw]!=null&&pr.snaps[i].on[n.raw]!==t.snaps[i][n.raw]),v=Object.keys(t.par||{}).filter(k=>live(unKey(k)[0])&&!sameVal(pr.par[k]?.[i],t.par[k][i]));if(!d.length&&!v.length)continue;
+      moved=true;await pd.snapshot(i);await sleep(50);for(const n of d){await pd.bypass(n.raw,t.snaps[i][n.raw]);pr.snaps[i].on[n.raw]=t.snaps[i][n.raw]}
+      for(const k of v){const[r,x]=unKey(k);await pd.param(r,x,t.par[k][i]);pr.par[k][i]=t.par[k][i];varied=true}}
     if(moved){await pd.snapshot(t.snap);await sleep(80)}}
-  return struct;
+  if(t.par)for(const k of Object.keys(pr.par))if(t.par[k])pr.par[k][t.snap]=t.par[k][t.snap];
+  return struct||varied||moved;
 }
 /** Turn what is on the pedal into a standard .pgp file. */
 function toPgp(pr,name,tpl){
   const d=JSON.parse(JSON.stringify(tpl)),t=d.data.tone;d.data.meta.name=name.slice(0,16);t.global['@tempo']=pr.tempo;t.controller={dsp0:{}};t.footswitch={dsp0:{}};
   pr.blocks.forEach((b,i)=>{const m=modelOf(b),k='block'+i;if(!m||b.looper){t.dsp0[k]={'@position':i};return}
     const o={'@model':m.sym,'@position':i,'@enabled':b.on,'@no_snapshot_bypass':false,'@type':'@trails'in Object.fromEntries(m.params.map(p=>[p.key,1]))?5:m.cat==='Amp'?1:m.sub==='Legacy Cab'?2:0};m.params.forEach((p,j)=>{if(j<b.vals.length)o[p.key]=num(b.vals[j])});t.dsp0[k]=o;
-    if(['Vol','Wah'].includes(m.cat))t.controller.dsp0[k]={Pedal:{'@min':0,'@controller':m.cat==='Wah'?1:2,'@max':1}}});
+    if(['Vol','Wah'].includes(m.cat))t.controller.dsp0[k]={Pedal:{'@min':0,'@controller':m.cat==='Wah'?1:2,'@max':1}};
+    if(b.raw in(pr.fs||{}))t.footswitch.dsp0[k]={'@fs_index':pr.fs[b.raw]+1,'@fs_enabled':b.on,'@fs_primary':true,'@fs_ledcolor':0,'@fs_label':m.name};
+    for(const[q,c]of Object.entries(pr.ctl||{})){const[r,j]=unKey(q);if(r===b.raw&&m.params[j])(t.controller.dsp0[k]??={})[m.params[j].key]={'@min':c.min,'@controller':c.num,'@max':c.max}}
+    for(const q of Object.keys(pr.par||{})){const[r,j]=unKey(q);if(r===b.raw&&m.params[j])(t.controller.dsp0[k]??={})[m.params[j].key]={'@min':0,'@controller':11,'@max':1}}});
   if(pr.inVals)Object.assign(t.dsp0.input,{'@input':pr.input,noiseGate:!!pr.inVals[0],threshold:num(pr.inVals[1]),decay:num(pr.inVals[2])});
-  pr.snaps.forEach((s,i)=>{const o=t['snapshot'+i];o['@name']=s.name;o['@ledcolor']=s.color||0;o['@tempo']=pr.tempo;o.blocks={dsp0:Object.fromEntries(pr.blocks.map((_,j)=>['block'+j,s.on[j+1]??true]))};o.controllers={dsp0:{}}});return d;
+  pr.snaps.forEach((s,i)=>{const o=t['snapshot'+i];o['@name']=s.name;o['@ledcolor']=s.color||0;o['@tempo']=pr.tempo;o.blocks={dsp0:Object.fromEntries(pr.blocks.map((_,j)=>['block'+j,s.on[j+1]??true]))};o.controllers={dsp0:{}};
+    for(const[q,v]of Object.entries(pr.par||{})){const[r,j]=unKey(q),b=pr.blocks.find(b=>b.raw===r),m=modelOf(b);if(m?.params[j])(o.controllers.dsp0['block'+(r-1)]??={})[m.params[j].key]={'@fs_enabled':false,'@value':num(i===pr.snap?b.vals[j]:v[i])}}});return d;
 }
 
 /* ---------- Listening ---------- */

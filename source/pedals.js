@@ -48,7 +48,7 @@ function planPedal(ped,pr,picks=[]){
   const t=snapState(pr),gone=pr.blocks.filter(b=>raws.includes(b.raw)&&!b.empty),mainOld=pr.blocks.find(b=>b.raw===chosen[ped.main]);
   const onIn=pr.snaps.map((s,i)=>i===pr.snap||ped.role.test(s.name)||!!(ped.inherit&&mainOld&&!mainOld.empty&&s.on[mainOld.raw]));
   const pos=ped.knobs.map(k=>k.at);
-  ped.parts.forEach((pt,j)=>{const m=BYSYM.get(pt.sym),b=t.blocks.find(x=>x.raw===raws[j]);Object.assign(b,{empty:false,id:m.id,on:true,main:m.main,vals:pedalVals(ped,pos,j)});t.snaps.forEach((s,i)=>s[raws[j]]=onIn[i])});
+  ped.parts.forEach((pt,j)=>{const m=BYSYM.get(pt.sym),b=t.blocks.find(x=>x.raw===raws[j]);dropKeys(t,b.raw);Object.assign(b,{empty:false,id:m.id,on:true,main:m.main,vals:pedalVals(ped,pos,j)});t.snaps.forEach((s,i)=>s[raws[j]]=onIn[i])});
   return{t,raws,chosen,slots:L,gone,onIn}}
 /** Turn two settings of the same blocks into a one-knob pedal. */
 function makePedal(name,knob,col,low,high){

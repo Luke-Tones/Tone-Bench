@@ -113,7 +113,7 @@ class Link{
 
 /* ---------- Pedal: the three channels ---------- */
 class Pedal{
-  constructor(dev,log=()=>{}){this.link=new Link(dev);this.log=log;this.lock=Promise.resolve();this.tx=2000;this.used=false;this.w=null;this.e=null}
+  constructor(dev,log=()=>{}){this.link=new Link(dev);this.log=log;this.lock=Promise.resolve();this.tx=2000;this.used=false;this.w=null;this.e=null;this.hops=[]}
   excl(fn){const r=this.lock.then(fn,fn);this.lock=r.catch(()=>{});return r}
   async connect(){await this.link.open()}
   async readHs(){
@@ -199,7 +199,7 @@ class Pedal{
   recall(setlist,slot){this.loadedAt=performance.now();return this.cmd(20,mp(107,setlist,108,slot),{ok:[0,1]})}
   /** Load a preset and make sure the pedal really moved: now and then it says yes and stays where it was. */
   async load(setlist,slot,then){for(let a=0;a<3;a++){await this.recall(setlist,slot);await sleep(a?400:120);if(then)await then();const s=await this.active();this.loadedAt=performance.now();if(s.slot===slot&&s.setlist===setlist)return s;this.log('asked for slot '+slot+', pedal stayed on '+s.slot)}throw Error('The pedal did not switch presets. Try again.')}
-  snapshot(i){return this.cmd(88,mp(92,i))}
+  snapshot(i){this.hops.push({i,t:performance.now()});return this.cmd(88,mp(92,i))}
   snapName(i,n){return this.cmd(89,mp(92,i,109,n.slice(0,10)+'\0'))}
   snapColor(i,c){return this.cmd(98,mp(92,i,66,c))}
   bypass(raw,on){return this.cmd(41,mp(98,raw,59,!!on))}
@@ -208,6 +208,10 @@ class Pedal{
   focus(raw){return this.cmd(78,mp(98,raw))}
   async remove(raw){await this.cmd(28,mp(98,raw));await this.cmd(78,mp(98,raw))}
   footswitch(raw,fs){return this.cmd(56,mp(98,raw,102,fs),{tries:1})}
+  unfoot(raw,fs){return this.cmd(57,mp(98,raw,102,fs),{tries:1})}
+  /** Let a controller move a knob. 11 is the snapshots, 1 and 2 are the expression pedals, 3 to 10 footswitches. */
+  assign(raw,i,who=11,min=0,max=1){const a=mp(98,raw,29,true,26,0,28,i,74,who,71,i);if(who!==11){a.set(72,new Flt(min));a.set(73,new Flt(max))}return this.cmd(37,a)}
+  unassign(raw,i){return this.cmd(36,mp(98,raw,29,true,26,0,28,i),{byte:0x0c})}
   save(slot,name){return this.cmd(71,mp(107,1,108,slot,109,name+'\0'))}
   openEvents(){return this.excl(()=>this.openE(4))}
   async openE(tries){for(let a=0;a<tries;a++){try{this.link.discard('event');this.link.events.length=0;for(const p of ES)await this.link.ask(p,'event',a?1500:400);this.link.heard=performance.now();this.e={seq:4,cur:0x1009,ka:0,wait:this.e?.wait||6000};return true}catch(e){if(!(e instanceof Timeout))throw e;await sleep(300)}}return false}
@@ -230,7 +234,7 @@ function readEvent(b){
   const op=b.get(105);let d=b.get(106);if(d instanceof Map&&d.get(106)instanceof Map)d=d.get(106);if(!(d instanceof Map))d=new Map();
   if(op===30)return{t:'param',raw:d.get(98),idx:d.get(28),extra:d.get(29)===false,v:d.get(119)};
   if(op===49&&d.has(59))return{t:'bypass',raw:d.get(98),on:!!d.get(59)};
-  if(op===49||op===21||op===40)return{t:'chain'};
+  if(op===49||op===21||op===40||op===34)return{t:'chain'};
   if(op===42||op===46)return{t:'snap',i:d.get(92)};
   if(op===8)return{t:'loaded',setlist:d.get(107),slot:d.get(108)};
   if(op===6)return{t:'name',setlist:d.get(107),slot:d.get(108),name:txt(d.get(109))};
@@ -240,6 +244,8 @@ function readEvent(b){
 function scanNames(b){const out=[];for(let i=5;i<b.length-4;i++)if(b[i]===0xcd&&b[i+1]===0&&b[i+2]===0x6d&&b[i-5]===0x81&&b[i-4]===0xcd){try{const r=unpack(b,i+3);out.push(r.value instanceof Raw?txt(r.value):'')}catch{}}return out}
 
 /* ---------- Preset decoding ---------- */
+/** v in the same kind of number as the knob holds now. */
+const like=(now,v)=>typeof now==='boolean'?!!num(v):now instanceof Flt?new Flt(Number(num(v))):Math.round(Number(num(v)));
 function readPreset(blob){
   const a=unpack(blob);if(txt(a.value)!=='l6-helix')throw Error('not a POD Go preset');
   const t=unpack(blob,a.end),B=unpack(blob,t.end).value,blocks=[];let input=null,inVals=null;
@@ -250,8 +256,13 @@ function readPreset(blob){
     if(c===6){const n=p.get(11);blocks.push({raw,id:p.get(24).get(25),on:!!p.get(10),vals:n.get(4),main:n.get(3)})}
     if(c===7){const n=p.get(7);blocks.push({raw,id:p.get(8),on:!!p.get(10),vals:n.get(4),main:n.get(3),looper:true})}
   });
-  const S=B.get(10)||new Map();
-  return{blocks,input,inVals,tempo:num(B.get(5)?.get(16))??120,snap:S.get(6)||0,fw:txt(B.get(7)?.get(37)),
+  const S=B.get(10)||new Map(),snap=S.get(6)||0,par={},ctl={},fs={};
+  for(const g of B.get(4)||[])for(const c of g||[]){const d=c.get(1),r=d?.get(6),b=blocks.find(b=>b.raw===d?.get(5));if(!r||d.get(4)!==0||!b?.vals)continue;
+    const i=r.get(29)+(r.get(41)?b.main:0),now=b.vals[i];if(now===undefined)continue;
+    if(d.get(0)===11)par[b.raw+':'+i]=(S.get(10)||[]).map((s,j)=>{const e=j===snap?null:(s.get(2)||[]).find(e=>e[1]===c.get(0)&&e[2]!=null);return e?like(now,e[2]):now});
+    else ctl[b.raw+':'+i]={num:d.get(0),min:num(d.get(2))??0,max:num(d.get(3))??1}}
+  (B.get(3)?.get(8)||[]).forEach((g,n)=>{for(const e of g||[]){const d=e.get(11);if(d?.get(0)===1&&d.get(8)>0)fs[d.get(8)]??=n}});
+  return{blocks,input,inVals,par,ctl,fs,tempo:num(B.get(5)?.get(16))??120,snap,fw:txt(B.get(7)?.get(37)),
     snaps:(S.get(10)||[]).map(s=>({name:txt(s.get(4)),color:s.get(12)||0,on:(s.get(3)||[]).map(x=>!!x[1])}))};
 }
 
@@ -289,12 +300,15 @@ function toneFromPgp(doc){
     const m=BYSYM.get(b['@model']);if(!m){if(/Looper/.test(b['@model']))continue;throw Error('It uses a model this program does not know: '+b['@model'])}
     const params={};for(const p of m.params)if(p.key in b)params[p.key]=b[p.key];
     const fs=t.footswitch?.dsp0?.['block'+i]?.['@fs_index'];
-    blocks.push({pos:i,m,on:b['@enabled']!==false,params,fs:fs>=1&&fs<=6?fs-1:null});}
+    const par={},ctl={};for(const[key,c]of Object.entries(t.controller?.dsp0?.['block'+i]||{})){const p=m.params.find(p=>p.key===key),n=c?.['@controller'];if(!p||key.startsWith('@')||!n)continue;
+      if(n===11)par[key]=[0,1,2,3].map(s=>t['snapshot'+s]?.controllers?.dsp0?.['block'+i]?.[key]?.['@value']??params[key]??p.def);else ctl[key]={num:n,min:c['@min']??0,max:c['@max']??1}}
+    blocks.push({pos:i,m,on:b['@enabled']!==false,params,par,ctl,fs:fs>=1&&fs<=8?fs-1:null});}
   const snaps=[0,1,2,3].map(i=>{const s=t['snapshot'+i]||{};return{color:s['@ledcolor']||0,name:s['@name']||'SNAPSHOT '+(i+1),used:s['@valid']!==false,on:Object.fromEntries(blocks.map(b=>[b.pos,s.blocks?.dsp0?.['block'+b.pos]??b.on]))}});
   const gi=t.dsp0.input||{};return{gate:gi.noiseGate===true?{th:num(gi.threshold)??-52,de:num(gi.decay)??.3}:null,name:doc.data.meta?.name||'Tone',tempo:num(t.global?.['@tempo'])||120,blocks,snaps};
 }
 function toneFromPreset(pr,name){
-  const blocks=pr.blocks.filter(b=>!b.empty&&!b.looper&&MODELS.has(b.id)).map(b=>{const m=MODELS.get(b.id);return{pos:b.raw-1,m,on:b.on,fs:null,params:Object.fromEntries(m.params.slice(0,b.vals.length).map((p,i)=>[p.key,num(b.vals[i])]))}});
+  const blocks=pr.blocks.filter(b=>!b.empty&&!b.looper&&MODELS.has(b.id)).map(b=>{const m=MODELS.get(b.id);const mine=(o,f)=>Object.fromEntries(Object.entries(o||{}).map(([k,v])=>[k.split(':').map(Number),v]).filter(([[r,i]])=>r===b.raw&&m.params[i]).map(([[,i],v])=>[m.params[i].key,f(v)])),g=pr.fs?.[b.raw];
+    return{pos:b.raw-1,m,on:b.on,fs:g>=0&&g<8?g:null,par:mine(pr.par,v=>v.map(num)),ctl:mine(pr.ctl,v=>v),params:Object.fromEntries(m.params.slice(0,b.vals.length).map((p,i)=>[p.key,num(b.vals[i])]))}});
   return{gate:pr.inVals?.[0]===true?{th:num(pr.inVals[1]),de:num(pr.inVals[2])}:null,name,tempo:pr.tempo,blocks,snaps:pr.snaps.map(s=>({name:s.name,color:s.color,used:true,on:Object.fromEntries(blocks.map(b=>[b.pos,s.on[b.pos+1]??true]))}))};
 }
 /** Match each block of a tone to a slot of the preset now on the pedal. */
@@ -322,13 +336,19 @@ async function applyTone(pd,tone,pr,step=()=>{}){
   let todo=work.filter(x=>x.cur?.id!==x.b.m.id);
   for(let pass=0;pass<2&&todo.length;pass++){const again=[];for(const x of todo){step(n/total,'Loading '+x.b.m.name);try{await pd.model(x.raw,x.b.m.id);await sleep(40)}catch(e){if(e instanceof Gone)throw e;again.push(x)}}todo=again}
   if(todo.length)throw Error('The pedal would not load '+todo.map(x=>x.b.m.name).join(', ')+'. It may be out of processing power.');
+  const vary=[];
   for(const x of work){step(++n/total,'Setting '+x.b.m.name);
+    // an effect that stays may still have knobs that follow the old preset's snapshots
+    if(x.cur?.id===x.b.m.id)for(const k of Object.keys(pr.par||{})){const[r,i]=k.split(':').map(Number);if(r===x.raw&&!(x.b.m.params[i]?.key in(x.b.par||{})))await pd.unassign(r,i)}
     for(let i=0;i<x.b.m.params.length;i++){const p=x.b.m.params[i];if(!(p.key in x.b.params))continue;const extra=i>=x.b.m.main;
       try{await pd.param(x.raw,extra?i-x.b.m.main:i,wire(p,x.b.params[p.key]),extra)}catch(e){if(e instanceof Gone)throw e;notes.push(x.b.m.name+' '+pretty(p.key))}}
+    for(const[key,v]of Object.entries(x.b.par||{})){const i=x.b.m.params.findIndex(p=>p.key===key);try{await pd.assign(x.raw,i);vary.push({raw:x.raw,i,p:x.b.m.params[i],v})}catch(e){if(e instanceof Gone)throw e;notes.push(x.b.m.name+' '+pretty(key)+' per snapshot')}}
+    for(const[key,c]of Object.entries(x.b.ctl||{}))try{await pd.assign(x.raw,x.b.m.params.findIndex(p=>p.key===key),c.num,c.min,c.max)}catch(e){if(e instanceof Gone)throw e;notes.push('pedal control of '+x.b.m.name+' '+pretty(key))}
     if(x.b.fs!=null)try{await pd.footswitch(x.raw,x.b.fs)}catch(e){if(e instanceof Gone)throw e;notes.push('footswitch for '+x.b.m.name)}}
   if(tone.gate||pr.inVals?.[0]===true)try{await pd.param(0,0,!!tone.gate);if(tone.gate){await pd.param(0,1,new Flt(tone.gate.th));await pd.param(0,2,new Flt(tone.gate.de))}}catch(e){if(e instanceof Gone)throw e;notes.push('noise gate')}
   for(let i=0;i<4;i++){step(++n/total,'Snapshot '+(i+1)+': '+tone.snaps[i].name);await pd.snapshot(i);await sleep(60);
     for(const x of plan.map)await pd.bypass(x.raw,tone.snaps[i].on[x.b.pos]);
+    for(const k of vary)await pd.param(k.raw,k.i,wire(k.p,k.v[i]));
     try{await pd.snapColor(i,tone.snaps[i].color||roleColors(tone.snaps.map(s=>s.name))[i])}catch(e){if(e instanceof Gone)throw e;notes.push('light colour of snapshot '+(i+1))}
     try{await pd.snapName(i,tone.snaps[i].name)}catch(e){if(e instanceof Gone)throw e;notes.push('name of snapshot '+(i+1))}}
   await pd.snapshot(0);step(1,'Checking');
@@ -339,7 +359,8 @@ function checkTone(tone,plan,pr){
   const bad=[];
   for(const{b,raw}of plan.map){if(['Wah','Vol','Send/Return'].includes(b.m.group))continue;
     const s=pr.blocks.find(x=>x.raw===raw);if(!s||s.empty||s.id!==b.m.id){bad.push(b.m.name+' is missing');continue}
-    b.m.params.forEach((p,i)=>{if(p.key in b.params&&i<s.vals.length){const g=Number(num(s.vals[i])),w=Number(b.params[p.key]);if(Math.abs(g-w)>Math.max(1e-3,Math.abs(w)*1e-3))bad.push(b.m.name+' '+pretty(p.key))}});
-    tone.snaps.forEach((n,i)=>{if(pr.snaps[i]&&pr.snaps[i].on[raw]!==!!n.on[b.pos])bad.push(b.m.name+' on/off in '+n.name)});}
+    b.m.params.forEach((p,i)=>{if(p.key in b.params&&i<s.vals.length){const g=Number(num(s.vals[i])),w=Number(b.par?.[p.key]?.[pr.snap]??b.params[p.key]);if(Math.abs(g-w)>Math.max(1e-3,Math.abs(w)*1e-3))bad.push(b.m.name+' '+pretty(p.key))}});
+    tone.snaps.forEach((n,i)=>{if(pr.snaps[i]&&pr.snaps[i].on[raw]!==!!n.on[b.pos])bad.push(b.m.name+' on/off in '+n.name)});
+    for(const[key,v]of Object.entries(b.par||{})){const k=raw+':'+b.m.params.findIndex(p=>p.key===key),g=pr.par?.[k];v.forEach((x,i)=>{if(!g||Math.abs(Number(num(g[i]))-Number(x))>Math.max(1e-3,Math.abs(x)*1e-3))bad.push(b.m.name+' '+pretty(key)+' value in '+tone.snaps[i].name)})}}
   return bad;
 }

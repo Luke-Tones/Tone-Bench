@@ -1,10 +1,10 @@
-const VERSION='2027-01-01 b';loadCatalog(CATALOG);
+const VERSION='2027-01-01 c';loadCatalog(CATALOG);
 const $=s=>document.querySelector(s),el=(t,a={},...c)=>{const e=document.createElement(t);for(const[k,v]of Object.entries(a)){if(k.startsWith('on')&&typeof v==='function')e[k]=v;else if(v===true)e.setAttribute(k,'');else if(v!==false&&v!=null)e.setAttribute(k,v)}e.append(...c.filter(x=>x!=null));return e};
 const COL={Amp:'#e0a13a',Cab:'#b98a5a',Dist:'#e8684a',Dyn:'#d9cf4f',EQ:'#a9b3bb',Mod:'#5f9df0',Delay:'#5fc97a',Reverb:'#e87fae',Pitch:'#a884f0',Filter:'#a884f0',Wah:'#7f8ff2',Vol:'#4fc6b4','Send/Return':'#6ad3d0'};
 const KIND={Dist:'Drive',Dyn:'Compressor',Mod:'Modulation',Vol:'Volume','Send/Return':'FX loop'};
 const NOTE={'As It Is Heaven':['any','Sunday set','Bright, driving jangle'],'This I Believe':['any','Sunday set','Dotted-eighth chime that builds'],'How Great':['any','Sunday set','Wide and slow, with a singing hook'],'God With Us':['ml','Sunday set','Warm tape echo and soft swells'],'All Glory':['hb','Sunday set','Bare verses into a big finish'],'Brewster Lead':['hb','Lead','Singing lead with plate and delay'],'Cory Wong Clean':['any','Clean','Tight, squashed funk clean'],'Hillsong United':['any','Worship','Chime with dotted eighths'],'Bethel Ambient':['ml','Ambient','Soft swells and shimmer'],'Elevation Drive':['hb','Worship','Thick Marshall-style drive for big choruses'],'Edge Chime':['any','Worship','Ringing dotted-eighth riffs'],'Neo Soul Clean':['ml','Clean','Round, glassy chords with slow chorus'],'Blues Glass':['ml','Blues','Big Fender clean that bites when you dig in'],'Breakup Everyday':['any','Everyday','Edge of breakup that suits most songs'],'Tele Twang':['hb','Country','Snappy slapback for picking'],'Classic Rock':['hb','Rock','Cranked Plexi, rhythm to solo'],'Modern Heavy':['hb','Rock','Tight high gain with the gate on'],'Gospel Lead':['hb','Lead','Smooth, vocal Dumble-style lead'],'Pad Swells':['ml','Ambient','Hands-free swells, like a synth pad']};
 const PUN={hb:'Bridge humbucker',ml:'ML neck',any:'Any pickup'};
-const S={pd:null,demo:false,tab:'user',names:{user:[],fact:[]},act:null,pr:null,sel:null,dirty:false,busy:null,quiet:0,log:[],undo:[],redo:[],base:null,alt:null,view:'coach',str:1,last:null,style:'All'};
+const S={pd:null,demo:false,tab:'user',names:{user:[],fact:[]},act:null,pr:null,sel:null,dirty:false,busy:null,quiet:0,log:[],undo:[],redo:[],base:null,alt:null,view:'coach',only:false,str:1,last:null,style:'All'};
 const tones=TONES.map(d=>{const t=toneFromPgp(d);t.pickup=NOTE[t.name]?.[0]||'any';return t});
 const slotName=i=>String((i>>2)+1).padStart(2,'0')+'ABCD'[i&3];
 const say=(m,c='')=>{const s=$('#status');s.textContent=m;s.className=c;const t=$('#toast');t.textContent=m;clearTimeout(say.t);say.t=setTimeout(()=>t.textContent='',5500)};const PHONE=/Android|iPhone|iPad/i.test(navigator.userAgent),shut=()=>$('aside').classList.remove('open');
@@ -24,27 +24,37 @@ function mark(key){const l=S.undo[S.undo.length-1],now=performance.now();if(key&
   S.undo.push({key,at:now,st:snapState(S.pr)});while(S.undo.length>80)S.undo.shift();S.redo=[];S.alt=null}
 const fresh_=()=>{S.undo=[];S.redo=[];S.alt=null;S.last=null;S.base=S.pr?snapState(S.pr):null};
 /** A different preset is on the pedal now: nothing remembered about the last one applies. */
-function newPreset(){S.dirty=false;S.suggest=null;S.heard=S.levels=S.mk=null;fresh_();if(S.act?.setlist!==1)return;const at=songs.map((g,k)=>k).filter(k=>liveSlot(songs[k])===S.act.slot);if(at.length&&!at.includes(S.song))S.song=at.find(k=>k>(S.song??-1))??at[0]}
+function newPreset(){S.dirty=false;S.lastGo=null;S.suggest=null;S.heard=S.levels=S.mk=null;fresh_();if(S.act?.setlist!==1)return;const at=songs.map((g,k)=>k).filter(k=>liveSlot(songs[k])===S.act.slot);if(at.length&&!at.includes(S.song))S.song=at.find(k=>k>(S.song??-1))??at[0]}
 /** Put the pedal in state st. If it refuses part of the way, put back what was there. */
 async function go(st){
-  const old=snapState(S.pr),was=S.dirty;S.applying=true;
-  try{if(await applyState(S.pd,S.pr,st)){draw();await sleep(100);await refresh(S.act)}S.dirty=true;if(st.refused?.length)log('not taken: '+st.refused.join(', '));return true}
+  const old=snapState(S.pr),was=S.dirty,t0=performance.now();S.applying=true;
+  try{for(let n=0,now=st;;n++){if(!await applyState(S.pd,S.pr,now))break;draw();await sleep(100);await refresh(S.act);
+      if(S.pr.snap===now.snap||n>1)break;now=onSnap(st,S.pr.snap);log('a snapshot switch was pressed during a change, doing it again')} // a foot moved the pedal half way: some values may have landed in the wrong snapshot
+    keepPend();S.lastGo={st,at:performance.now()};S.dirty=true;if(st.refused?.length)log('not taken: '+st.refused.join(', '));heed(Object.keys(st.par||{}).filter(k=>S.pr.par[k]?.length!==4||S.pr.par[k].some((v,i)=>!sameVal(v,st.par[k][i])&&(i!==S.pr.snap||!pend.has(k)&&!(recent.get(k)>t0)&&!(told.val.get(k)>t0)))));return true}
   catch(e){log('change failed: '+e.message);if(!S.pd)return false;let back=false;
     try{await refresh(S.act);await applyState(S.pd,S.pr,old);await refresh(S.act);back=true}catch(x){log('could not put it back: '+x.message)}
     S.putBack=back;S.dirty=back?was:true;say('The pedal did not take that: '+e.message+(back?'. Your sound was put back.':'. Open the preset again to get the saved version.'),'bad');return false}
   finally{S.applying=false;S.quiet=performance.now()+900;draw();btns()}}
+/** A snapshot switch was pressed right around a change, so part of it may sit in the wrong snapshot. Look, and put it where it belongs. */
+const mend=()=>inLine(async()=>{const L=S.lastGo;if(!S.pd||!L||performance.now()-L.at>3000)return;S.lastGo=null;S.applying=true;try{await refresh(S.act);if(await applyState(S.pd,S.pr,onSnap(L.st,S.pr.snap)))await refresh(S.act);keepPend();if((L.n||0)<4)S.lastGo={st:L.st,at:performance.now(),n:(L.n||0)+1}}catch(e){if(S.pd){log('mend: '+e.message);S.need=true;later(900)}}finally{S.applying=false;S.quiet=performance.now()+300;draw()}});
+/** Knobs turned while a change was being made are still waiting to be sent: show them as they will be. */
+function keepPend(pr=S.pr){for(const[k,c]of pend){const[r,i]=unKey(k);if(!r){if(pr.inVals)pr.inVals[i]=c.w;continue}const b=pr.blocks.find(b=>b.raw===r);if(b?.vals&&i<b.vals.length&&typeof num(b.vals[i])===typeof num(c.w)){b.vals[i]=c.w;if(pr.par[k])pr.par[k][pr.snap]=c.w}}}
+/** The pedal threw away what was set in other snapshots. That is a setting on the pedal, so say which. */
+function heed(lost){if(!lost.length)return;log('snapshot values not kept: '+lost.join(' '));if(S.heeded)return;S.heeded=true;setTimeout(()=>{if(!S.busy&&!$('#dlg').open)ask('The pedal is not keeping changes per snapshot','On the POD Go, press both PAGE buttons together, press Knob 5 (Global Settings), open Preferences and set Snapshot Edits to Recall. Then make the change again.',[['OK',1,1]])},400)}
 /** Make one undoable change. build gets the preset as it is when its turn comes and returns the new state, or null for nothing to do. */
-const change=(build,key)=>inLine(async()=>{await settle();if(!S.pd||!S.pr)return null;const t=build(S.pr);if(!t)return null;const u=[...S.undo],r=S.redo,a=S.alt;mark(key);if(await go(t))return true;S.undo=u;S.redo=r;S.alt=a;btns();return false});
-const undo=()=>inLine(async()=>{await settle();if(!S.pd||!S.undo.length)return;const e=S.undo.pop(),now=S.alt||snapState(S.pr);if(await go(e.st)){S.alt=null;S.redo.push({st:now});S.last=null;say('Undone')}else S.undo.push(e);draw();btns()});
-const redo=()=>inLine(async()=>{await settle();if(!S.pd||!S.redo.length)return;const e=S.redo.pop(),now=snapState(S.pr);if(await go(e.st)){S.undo.push({st:now,at:0});S.alt=null;say('Redone')}else S.redo.push(e);draw();btns()});
-const onSnap=(st,i)=>st.snap===i?st:{...st,snap:i,blocks:st.blocks.map(b=>({...b,on:st.snaps[i]?.[b.raw]??b.on}))};
-const compare=()=>inLine(async()=>{await settle();if(!S.pd||!S.base)return;const now=snapState(S.pr),back=S.alt;if(await go(onSnap(back||S.base,S.pr.snap))){S.alt=back?null:now;say(back?'Playing your changes':'Playing the original. Press again for your changes.')}draw();btns()});
-async function runDraft(make,title,again){let d;const r=await change(pr=>{d=make(pr);return d.notes.length?d.t:null});
-  if(r){S.last={title,notes:d.notes,again};say(title+': '+d.notes.length+(d.notes.length===1?' change':' changes')+' made. Play and listen.','ok');draw()}
+const change=(build,key)=>inLine(async()=>{await ready();if(!S.pd||!S.pr)return null;const t=build(S.pr);if(!t)return null;const u=[...S.undo],r=S.redo,a=S.alt;mark(key);if(await go(t))return true;S.undo=u;S.redo=r;S.alt=a;btns();return false});
+const undo=()=>inLine(async()=>{await ready();if(!S.pd||!S.undo.length)return;const e=S.undo.pop(),now=S.alt||snapState(S.pr);if(await go(e.st)){S.alt=null;S.redo.push({st:now});S.last=null;say('Undone')}else S.undo.push(e);draw();btns()});
+const redo=()=>inLine(async()=>{await ready();if(!S.pd||!S.redo.length)return;const e=S.redo.pop(),now=snapState(S.pr);if(await go(e.st)){S.undo.push({st:now,at:0});S.alt=null;say('Redone')}else S.redo.push(e);draw();btns()});
+const onSnap=(st,i)=>{if(st.snap===i)return st;const t={...st,snap:i,blocks:st.blocks.map(b=>({...b,vals:b.vals&&[...b.vals],on:st.snaps[i]?.[b.raw]??b.on}))};for(const[k,v]of Object.entries(st.par||{})){const[r,x]=unKey(k),b=t.blocks.find(b=>b.raw===r);if(b?.vals&&v[i]!=null)b.vals[x]=v[i]}return t};
+const compare=()=>inLine(async()=>{await ready();if(!S.pd||!S.base)return;const now=snapState(S.pr),back=S.alt;if(await go(onSnap(back||S.base,S.pr.snap))){S.alt=back?null:now;say(back?'Playing your changes':'Playing the original. Press again for your changes.')}draw();btns()});
+const snapName=i=>{const n=S.pr?.snaps[i]?.name;return!n||/^snapshot/i.test(n)?'snapshot '+'ABCD'[i]:n};
+/** make(preset) answers with a draft. only: just the snapshot in use, otherwise all four. */
+async function runDraft(make,title,again,only=S.only){let d;const r=await change(pr=>{d=make(pr);if(!d.notes.length)return null;return only==='each'?d.t:only?scopeOnly(pr,d.t):scopeAll(pr,d.t,v=>make(v).t)});
+  if(r){if(only===true)title+=', '+snapName(S.pr.snap)+' only';S.last={title,notes:d.notes,again};say(title+': '+d.notes.length+(d.notes.length===1?' change':' changes')+' made. Play and listen.','ok');draw()}
   else if(r===null&&d){say('Nothing to change: this preset is already at that limit, or has no block for it. Add one or ask Claude.');S.last={title,notes:[],again:null};draw()}}
-const fixGoal=(g,str=S.str)=>runDraft(pr=>coach(g,pr,str),GOALS[g].t,()=>fixGoal(g,str));
-async function fixText(q){const g=goalsFrom(q);if(!g.length){await ask('Claude can take this one','The coach did not recognise that. Copy your sound to Claude and say what you want in your own words.',[['Not now',null],['Open Claude changes',1,1]]).then(x=>x&&claude());return}
-  const str=S.str;await runDraft(pr=>coachAll(g,pr,str,q),g.map(k=>GOALS[k].t).join(' + '),()=>fixText(q))}
+const fixGoal=(g,str=S.str,only=S.only)=>runDraft(pr=>coach(g,pr,str),GOALS[g].t,()=>fixGoal(g,str,only),only);
+async function fixText(q,only=S.only){const at=S.pr&&whereIn(q,S.pr.snaps);if(at&&goalsFrom(at.rest).length){await goSnap(at.i);return fixText(at.rest,true)}const g=goalsFrom(q);if(!g.length){await ask('Claude can take this one','The coach did not recognise that. Copy your sound to Claude and say what you want in your own words.',[['Not now',null],['Open Claude changes',1,1]]).then(x=>x&&claude());return}
+  const str=S.str;await runDraft(pr=>coachAll(g,pr,str,q),g.map(k=>GOALS[k].t).join(' + '),()=>fixText(q,only),only)}
 /* ---- dialogs ---- */
 function ask(title,body,acts){return new Promise(res=>{ask.end?.(null);const d=$('#dlg'),r=x=>{if(ask.end===r)ask.end=null;res(x)};ask.end=r;d.replaceChildren(el('h3',{},title),...[].concat(body).map(b=>typeof b==='string'?el('p',{},b):b),el('div',{class:'act'},...acts.map(([t,v,m])=>el('button',{class:m?'main':'',onclick:()=>{const x=typeof v==='function'?v():v;if(x===undefined)return;r(x);d.close()}},t))));d.oncancel=null;
   d.onclose=()=>{if(!d.open)r(null)}; // the close of an earlier dialog can arrive after this one has opened
@@ -77,53 +87,70 @@ async function connect(demo){
   if(!ok){S.pd=null;try{await pd.link.close()}catch{}render();return}
   say((demo?'Practice mode: no pedal attached':'Connected to '+(dev.productName||'POD Go'))+(S.live?'':'. Knob turns on the pedal will not show here'),'ok');render();pollLoop(pd);
 }
-async function disconnect(msg){const p=S.pd;S.pd=null;S.pr=null;S.act=null;S.dirty=false;S.applying=false;S.mk=S.heard=S.levels=null;pend.clear();recent.clear();fresh_();closeStage();ears.stop();if(Midi.run)Midi.run=null;if(!S.busy&&$('#dlg').open)$('#dlg').close();S.names={user:[],fact:[]};if(p)await p.link.close();say(msg||'Not connected',msg?'bad':'');render()}
+async function disconnect(msg){const p=S.pd;S.pd=null;S.pr=null;S.act=null;S.dirty=false;S.applying=false;S.mk=S.heard=S.levels=null;pend.clear();recent.clear();told.val.clear();told.on.clear();fresh_();closeStage();ears.stop();if(Midi.run)Midi.run=null;if(!S.busy&&$('#dlg').open)$('#dlg').close();S.names={user:[],fact:[]};if(p)await p.link.close();say(msg||'Not connected',msg?'bad':'');render()}
 /** Read what is on the pedal. known: the active slot, when it has just been checked. A full read takes the real pedal over a second. */
 async function refresh(known){const t0=performance.now(),old=S.pr,was=S.act,pd=S.pd;if(!pd)throw new Gone('The pedal is not connected.');const a=known||await pd.active(),pr=readPreset(await pd.current());if(S.pd!==pd)throw new Gone('The pedal was disconnected.');
   const moved=!!was&&(was.slot!==a.slot||was.setlist!==a.setlist);
-  if(old&&!moved)for(const[k,at]of recent)if(at>t0||pend.has(k)){const[r,i]=k.split(':').map(Number);if(!r){if(pr.inVals&&old.inVals)pr.inVals[i]=old.inVals[i];continue}const o=old.blocks.find(b=>b.raw===r),n=pr.blocks.find(b=>b.raw===r);if(o?.vals&&n?.vals&&o.id===n.id)n.vals[i]=o.vals[i]} // knobs turned while reading
-  S.act={...a};S.pr=pr;S.need=false;if(!pr.blocks.some(b=>b.raw===S.sel))S.sel=pr.blocks.find(b=>!b.empty&&mdl(b)?.group==='Amp')?.raw??null;if(moved)newPreset();else if(!S.base)S.base=snapState(pr)}
+  if(old&&!moved){ // what the pedal reported while it was being read is newer than what was read
+    if(told.snap>t0&&pr.snap!==old.snap)localSnap(old.snap,pr);
+    for(const[k,at]of told.val)if(at>t0){const[r,i]=unKey(k),o=old.blocks.find(b=>b.raw===r),n=pr.blocks.find(b=>b.raw===r);if(sameBlock(o,n)&&o.vals&&n.vals){n.vals[i]=o.vals[i];if(pr.par[k])pr.par[k][pr.snap]=o.vals[i]}}
+    for(const[r,at]of told.on)if(at>t0){const o=old.blocks.find(b=>b.raw===r),n=pr.blocks.find(b=>b.raw===r);if(sameBlock(o,n)){n.on=o.on;if(pr.snaps[pr.snap])pr.snaps[pr.snap].on[r]=o.on}}}
+  if(old&&!moved)for(const k of toVary)if(old.par[k]&&canVary(pr,...unKey(k)))pr.par[k]=old.par[k]; // promised to one snapshot, not yet done
+  if(old&&!moved)for(const[k,at]of recent)if(at>t0||pend.has(k)){const[r,i]=k.split(':').map(Number);if(!r){if(pr.inVals&&old.inVals)pr.inVals[i]=old.inVals[i];continue}const o=old.blocks.find(b=>b.raw===r),n=pr.blocks.find(b=>b.raw===r);if(o?.vals&&n?.vals&&o.id===n.id){n.vals[i]=o.vals[i];if(pr.par[k]&&pr.snap===old.snap)pr.par[k][pr.snap]=o.vals[i]}} // knobs turned while reading
+  keepPend(pr);S.act={...a};S.pr=pr;S.need=false;if(!pr.blocks.some(b=>b.raw===S.sel))S.sel=pr.blocks.find(b=>!b.empty&&mdl(b)?.group==='Amp')?.raw??null;if(moved)newPreset();else if(!S.base)S.base=snapState(pr)}
 async function pollLoop(pd){let bad=0;
   while(S.pd===pd){try{for(const e of await pd.poll())onEvent(e);bad=0}catch(e){if(++bad===5)log('live updates paused: '+e.message)}await sleep(S.busy?400:document.hidden?250:45)}}
 /* What the pedal reports while we are busy changing it is kept here and compared once things are calm. */
-const nothing=()=>({load:null,snap:null,on:new Map(),val:new Map()});let seen=nothing(),rT;
+const told={snap:0,val:new Map(),on:new Map()};
+const nothing=()=>({load:null,snap:null,on:new Map(),val:new Map()});let seen=nothing(),rT,due=0;
 const elsewhere=e=>!!e&&!!S.act&&(e.slot!==S.act.slot||e.setlist!==S.act.setlist);
-function localSnap(i){S.pr.snap=i;for(const b of S.pr.blocks)if(!b.empty)b.on=S.pr.snaps[i]?.on[b.raw]??b.on}
-function later(ms=450){clearTimeout(rT);rT=setTimeout(()=>{if(!S.pd||!S.pr)return;const moved=elsewhere(seen.load);
+function localSnap(i,p=S.pr){for(const[k,v]of Object.entries(p.par)){const[r,x]=unKey(k),b=p.blocks.find(b=>b.raw===r);if(!b?.vals)continue;v[p.snap]=b.vals[x];if(v[i]!=null)b.vals[x]=v[i]}p.snap=i;for(const b of p.blocks)if(!b.empty)b.on=p.snaps[i]?.on[b.raw]??b.on}
+function later(ms=450){const at=performance.now()+ms;if(rT&&due>at&&ms>=100)return;due=at;clearTimeout(rT);rT=setTimeout(()=>{rT=0;if(!S.pd||!S.pr)return;const moved=elsewhere(seen.load);
   if(S.busy||S.applying||!moved&&(pumping||pend.size||S.drag||performance.now()<S.quiet)){later();return}
   const e=seen;seen=nothing();
-  if(!moved&&e.snap!=null&&e.snap!==S.pr.snap){localSnap(e.snap);S.need=true;draw()}
+  const foot=!moved&&e.snap!=null&&e.snap!==S.pr.snap;if(foot)S.need=true;
   for(const[r,on]of e.on){const b=S.pr.blocks.find(b=>b.raw===r);if(b&&!b.empty&&b.on!==on)S.need=true}
   for(const[k,v]of e.val){const[r,i]=k.split(':').map(Number),b=S.pr.blocks.find(b=>b.raw===r);if(b?.vals&&num(b.vals[i])!==num(v))S.need=true}
-  if(!moved&&(!S.need||!$('#stage').hidden))return; // on stage only a new preset is worth a read
+  if(!moved&&!foot&&(!S.need||!$('#stage').hidden))return; // on stage only a new preset is worth a read
   inLine(async()=>{if(!S.pd)return;const was=JSON.stringify([S.act,S.pr]),reset=S.reset;S.reset=false;await refresh();if(reset)newPreset();if(JSON.stringify([S.act,S.pr])!==was||reset)render()}).catch(e=>{if(S.pd)fail(e)})},ms)}
 let dT;const drawSoon=()=>{dT??=setTimeout(()=>{dT=null;draw();btns()},30)};
 function onEvent(e){
   if(!S.pr)return;const mid=S.busy||S.applying,hold=mid||performance.now()<S.quiet;
   if(e.t==='sync'){S.need=true;later();return}
   if(e.t==='loaded'){seen.load=e;if(elsewhere(e))later(40);else if(!mid&&performance.now()-(S.pd?.loadedAt||0)>2500){S.need=S.reset=true;later(40)}return}
-  if(e.t==='snap'){if(mid||performance.now()-(S.snapAt||0)<500){seen.snap=e.i;later()}else if(e.i!==S.pr.snap&&S.pr.snaps[e.i]){localSnap(e.i);S.need=true;draw();later(1500)}return}
+  if(e.t==='snap'){const H=S.pd.hops,now=performance.now();while(H.length&&now-H[0].t>4000)H.shift();const x=H.findIndex(h=>h.i===e.i);if(x>=0){const own=H[x];H.splice(0,x);if(!mid&&told.snap>own.t&&e.i!==S.pr.snap){localSnap(e.i);draw()}return} // the echo of a step we took ourselves
+    H.length=0;if(mid||S.lastGo&&now-S.lastGo.at<800)mend();
+    if(mid){seen.snap=e.i;later()}else if(e.i!==S.pr.snap&&S.pr.snaps[e.i]){told.snap=now;localSnap(e.i);draw()}return}
   if(e.t==='tempo'){S.pr.tempo=e.v;const t=$('#bpm');if(t&&document.activeElement!==t)t.value=Math.round(e.v);return}
   if(e.t==='name'){if(e.setlist===1&&S.names.user[e.slot]!==e.name){S.names.user[e.slot]=e.name;drawList()}return}
   if(e.t==='chain'){if(!hold){S.need=true;later()}return}
   const b=e.raw===0?{raw:0,vals:S.pr.inVals,main:3}:S.pr.blocks.find(x=>x.raw===e.raw);if(!b)return;
   if(e.t==='param'&&b.vals){const i=e.extra?b.main+e.idx:e.idx,k=e.raw+':'+i;if(i>=b.vals.length||performance.now()-(recent.get(k)||0)<700)return;if(hold){seen.val.set(k,e.v);later();return}
-    if(num(b.vals[i])!==num(e.v)){b.vals[i]=e.v;const g=b.raw?mdl(b)?.group:'';if(!S.dirty&&g!=='Vol'&&g!=='Wah')S.dirty='pedal'; // a foot on the volume or wah is playing, not editing
+    told.val.set(k,performance.now());if(!mid)S.lastGo=null;if(num(b.vals[i])!==num(e.v)){b.vals[i]=e.v;if(S.pr.par[k])S.pr.par[k][S.pr.snap]=e.v;const g=b.raw?mdl(b)?.group:'';if(!S.dirty&&g!=='Vol'&&g!=='Wah')S.dirty='pedal'; // a foot on the volume or wah is playing, not editing
       if(S.sel===e.raw&&S.view==='knobs'||!b.raw&&S.view==='knobs'||S.view==='pedals')drawSoon();else btns()}}
-  if(e.t==='bypass'&&!b.empty&&b.raw){if(hold){seen.on.set(b.raw,e.on);later();return}if(b.on!==e.on){b.on=e.on;if(S.pr.snaps[S.pr.snap])S.pr.snaps[S.pr.snap].on[b.raw]=e.on;drawSoon()}}
+  if(e.t==='bypass'&&!b.empty&&b.raw){if(hold){seen.on.set(b.raw,e.on);if(!mid&&performance.now()-(S.hopAt||0)<600)S.need=true;later();return}told.on.set(b.raw,performance.now());S.lastGo=null;if(b.on!==e.on){b.on=e.on;if(S.pr.snaps[S.pr.snap])S.pr.snaps[S.pr.snap].on[b.raw]=e.on;drawSoon()}}
 }
 /* ---- edits ---- */
 const recent=new Map(),pend=new Map();let pumping=false;
 function setParam(b,i,v){if(b.turn){b.vals[i]=new Flt(+v);b.turn(i,+v);return}if(!S.pr)return;
   const c=b.raw?S.pr.blocks.find(x=>x.raw===b.raw):{raw:0,vals:S.pr.inVals,main:3};if(!c?.vals||b.raw&&c.id!==b.id)return; // the block was replaced meanwhile
-  mark(b.raw+':'+i);const p=mdl(b).params[i],old=c.vals[i],w=typeof old==='boolean'?!!v:old instanceof Flt?new Flt(+v):Math.round(+v);b.vals[i]=c.vals[i]=w;send(c,i,w,pretty(p.key))}
+  mark(b.raw+':'+i);const p=mdl(b).params[i],w=like(c.vals[i],v);put(c,i,w,pretty(p.key));b.vals[i]=w}
+/** Set one knob here and on the pedal. With “Only this snapshot” on, the others first get to keep what they have. */
+function put(c,i,w,name){S.lastGo=null;const k=keyOf(c.raw,i),P=S.pr.par;if(c.raw&&S.only&&!P[k]&&!sameVal(c.vals[i],w)&&canVary(S.pr,c.raw,i)){P[k]=S.pr.snaps.map(()=>c.vals[i]);vary(k)}c.vals[i]=w;if(c.raw&&P[k])P[k][S.pr.snap]=w;strips.get(k)?.();send(c,i,w,name)}
+const toVary=new Set();
+function vary(k){toVary.add(k);if(toVary.size>1)return;inLine(async()=>{await ready();const ks=[...toVary].filter(k=>S.pr?.par[k]);if(!S.pd||!ks.length){toVary.clear();return}
+  const st={...snapState(S.pr),assign:ks};toVary.clear();if(!await go(st)&&S.pd){S.undo.pop();S.need=true;later(900);btns()}})}
 function send(b,i,w,name){const k=b.raw+':'+i;recent.set(k,performance.now());pend.set(k,{raw:b.raw,i,main:b.main,w,name});S.dirty=true;btns();pump()}
-async function pump(){if(pumping)return;pumping=true;while(pend.size&&S.pd){const[k,c]=pend.entries().next().value;pend.delete(k);try{const x=c.i>=c.main;await S.pd.param(c.raw,x?c.i-c.main:c.i,c.w,x);recent.set(k,performance.now())}catch(e){if(S.pd){fail(Error(c.name+' was not changed: '+e.message));S.need=true;later()}}}pumping=false}
-const settle=async()=>{while(S.pd&&(pumping||pend.size))await sleep(15)};
+async function pump(){if(pumping)return;pumping=true;while(pend.size&&S.pd){if(S.applying){await sleep(10);continue} // never in the middle of a walk through the snapshots
+const[k,c]=pend.entries().next().value;pend.delete(k);try{const x=c.i>=c.main;await S.pd.param(c.raw,x?c.i-c.main:c.i,c.w,x);recent.set(k,performance.now())}catch(e){if(S.pd){fail(Error(c.name+' was not changed: '+e.message));S.need=true;later()}}}pumping=false}
+/** Before changing anything: finish what is being sent, and hear what feet and hands just did on the pedal. */
+const ready=async()=>{await settle();if(S.pd&&!S.busy)try{for(const e of await S.pd.poll())onEvent(e)}catch(e){if(e instanceof Gone)throw e}};
+const settle=async()=>{while(S.pd&&!S.applying&&(pumping||pend.size))await sleep(15)};
 const blk=raw=>S.pr?.blocks.find(x=>x.raw===raw);
-const toggle=b=>inLine(async()=>{const c=blk(b.raw);if(!S.pd||!c||c.empty)return;mark();const on=!c.on,put=x=>{c.on=x;if(S.pr.snaps[S.pr.snap])S.pr.snaps[S.pr.snap].on[c.raw]=x};put(on);S.dirty=true;draw();btns();try{await S.pd.bypass(c.raw,on)}catch(e){if(!S.pd)return;put(!on);S.undo.pop();fail(e);draw();btns()}});
-const setModel=(b,m)=>inLine(async()=>{await settle();if(!S.pd)return;mark();S.applying=true;try{await S.pd.model(b.raw,m.id);S.sel=b.raw;S.dirty=true;await sleep(120);await refresh(S.act);say(m.name+' loaded','ok')}catch(e){if(!S.pd)return;S.undo.pop();S.need=true;later(1000);fail(Error('Could not load '+m.name+': '+e.message+'. The preset may be out of processing power.'))}finally{S.applying=false;S.quiet=performance.now()+900;render()}});
-function goSnap(i){if(S.busy||!S.pr?.snaps[i])return;S.want=i;return inLine(async()=>{if(S.want!==i||!S.pd)return;await settle();S.quiet=performance.now()+500;try{S.snapAt=performance.now();await S.pd.snapshot(i);S.snapAt=performance.now();localSnap(i);S.need=true;draw();later(1500)}catch(e){if(S.pd)fail(e)}})}
+const toggle=b=>inLine(async()=>{await ready();const c=blk(b.raw);if(!S.pd||!c||c.empty)return;mark();S.lastGo=null;const on=!c.on,put=x=>{c.on=x;if(S.pr.snaps[S.pr.snap])S.pr.snaps[S.pr.snap].on[c.raw]=x};put(on);S.dirty=true;draw();btns();try{await S.pd.bypass(c.raw,on)}catch(e){if(!S.pd)return;put(!on);S.undo.pop();fail(e);draw();btns()}});
+async function setModel(b,m){S.sel=b.raw;const only=S.only,r=await change(pr=>{const t=snapState(pr),x=t.blocks.find(k=>k.raw===b.raw),was=x.empty;dropKeys(t,b.raw);Object.assign(x,{empty:false,id:m.id,main:m.main,on:was?true:x.on,vals:m.params.map(p=>wire(p,p.def??p.min??0))});if(was)t.snaps.forEach((s,i)=>s[b.raw]=!only||i===t.snap);return t});
+  if(r)say(m.name+' loaded','ok');else if(r===false&&S.pd&&S.putBack)say('Could not load '+m.name+', so your sound was put back. The preset may be out of processing power.','bad');if(S.pr)render()}
+function goSnap(i){if(S.busy||!S.pr?.snaps[i])return;S.want=i;return inLine(async()=>{if(S.want!==i||!S.pd)return;await settle();S.quiet=performance.now()+500;try{S.hopAt=performance.now();await S.pd.snapshot(i);localSnap(i);draw()}catch(e){if(S.pd){fail(e);S.need=true;later()}}})}
 async function leaveOk(){if(!S.dirty)return true;return await ask('Leave without saving?','Changes to “'+S.act.name+'” have not been saved.',[['Stay',false],['Leave without saving',true,1]])===true}
 async function openPreset(setlist,slot){if(!S.pd||S.busy||!await leaveOk())return;await work('Loading preset',async step=>{step(.3,slotName(slot));const a=await S.pd.load(setlist,slot);step(.6,'Reading the sound');await refresh(a);newPreset()});render()}
 const wasUsed=n=>n&&!/^new preset$/i.test(n);
@@ -142,7 +169,7 @@ async function save(){
     step(.6,'Saving');await S.pd.save(r.slot,r.n);await sleep(300);step(.8,'Checking');S.names.user=await S.pd.names(1);if(S.names.user[r.slot]!==r.n)throw Error('The pedal did not show the new name in '+slotName(r.slot)+'. Check it before you rely on it.');await refresh();return true});
   if(ok){S.dirty=false;S.suggest=null;fresh_();say('Saved to '+slotName(r.slot),'ok')}render()}
 /** Snapshot edits that vanish on every switch mean one setting on the pedal. */
-const discards=bad=>bad.filter(x=>/ on\/off in /.test(x)).length>2?' Most on and off settings did not stick. On the pedal, open Global Settings, then Preferences, set Snapshot Edits to Recall, and load it again.':'';
+const discards=bad=>bad.filter(x=>/ (on\/off|value) in /.test(x)).length>2?' Most per-snapshot settings did not stick. On the pedal, open Global Settings, then Preferences, set Snapshot Edits to Recall, and load it again.':'';
 async function useTone(t,raw){if(!raw)t=fitTone(t,pref.pickup,pref.out);
   if(!S.pd){await ask('Connect your pedal first','Or start practice mode to look around.',[['OK',1,1]]);return}if(!await leaveOk()||!S.pd)return;
   const plan=planTone(t,S.pr),home={...S.act};let to=null;
@@ -159,22 +186,22 @@ async function backup(){const lost=[],all=await work('Backing up your presets',a
   if(!all)return;download('POD Go backup '+new Date().toLocaleDateString('en-CA')+'.json',JSON.stringify({type:'tone-bench-backup',made:new Date().toISOString(),presets:all}));
   if(lost.length){await ask('The backup is missing '+lost.length+(lost.length===1?' preset':' presets'),['The other '+all.length+' are in your Downloads folder. These could not be read: '+lost.join(', ')+'. Press Back up to try again.'],[['OK',1,1]]);return}say(all.length+' presets backed up to your Downloads folder','ok')}
 /* ---- Claude ---- */
-function describe(){const p=S.pr;return'My POD Go preset "'+S.act.name+'", '+p.tempo+' BPM, snapshot '+(p.snap+1)+' ('+(p.snaps[p.snap]?.name||'')+')\n'+p.blocks.map(b=>{if(b.empty)return'block '+b.raw+': empty';const m=mdl(b);if(!m)return'block '+b.raw+': unknown';return'block '+b.raw+': '+m.name+' ('+(KIND[m.cat]||m.cat)+', '+(b.on?'on':'off')+') '+m.params.slice(0,b.vals.length).map((q,i)=>q.key+'='+(b.vals[i]instanceof Flt?+b.vals[i].v.toFixed(4):b.vals[i])+' ['+show(q,b.vals[i])+']').join(', ')}).join('\n')+'\n\nReply with changes as JSON like {"changes":[{"block":6,"param":"Drive","value":0.45},{"block":3,"model":"Minotaur"},{"block":9,"on":false}]}. Use the raw values, not the ones in brackets.'}
+function describe(){const p=S.pr;return'My POD Go preset "'+S.act.name+'", '+p.tempo+' BPM, snapshot '+(p.snap+1)+' ('+(p.snaps[p.snap]?.name||'')+')\n'+p.blocks.map(b=>{if(b.empty)return'block '+b.raw+': empty';const m=mdl(b);if(!m)return'block '+b.raw+': unknown';return'block '+b.raw+': '+m.name+' ('+(KIND[m.cat]||m.cat)+', '+(b.on?'on':'off')+') '+m.params.slice(0,b.vals.length).map((q,i)=>q.key+'='+(b.vals[i]instanceof Flt?+b.vals[i].v.toFixed(4):b.vals[i])+' ['+show(q,b.vals[i])+']').join(', ')}).join('\n')+(Object.keys(p.par).length?'\n\nDifferent per snapshot ('+p.snaps.map(s=>s.name).join(', ')+'):\n'+Object.entries(p.par).map(([k,v])=>{const[r,i]=unKey(k);return'block '+r+' '+modelOf(blk(r))?.params[i]?.key+' = ['+v.map(x=>x==null?'?':x instanceof Flt?+x.v.toFixed(4):x).join(', ')+']'}).join('\n'):'')+'\n\nReply with changes as JSON like {"changes":[{"block":6,"param":"Drive","value":0.45},{"block":3,"model":"Minotaur"},{"block":9,"on":false},{"block":4,"param":"Gain","values":[0.3,0.4,0.6,0.2]}]}. "values" gives a knob its own value in each of the four snapshots. Use the raw values, not the ones in brackets.'}
 async function claude(){
   const ta=el('textarea',{'aria-label':'Changes from Claude',placeholder:'{"changes":[...]}'}),c=el('button',{onclick:async()=>{const t=describe();try{await navigator.clipboard.writeText(t);c.textContent='Copied'}catch{ta.value=t;ta.select()}}},'Copy my sound');
   const r=await ask('Claude changes',['1. Copy your sound and paste it to Claude with what you want changed, such as “less harsh, more sustain”.',c,el('p',{style:'margin-top:14px'},'2. Paste Claude’s answer here.'),ta],[['Cancel',null],['Apply',()=>ta.value.trim()||undefined,1]]);if(!r)return;
   let d;try{d=JSON.parse(r.slice(r.indexOf('{'),r.lastIndexOf('}')+1))}catch{fail(Error('That was not readable. Paste only the part from { to }.'));return}
   if(d.data?.tone){try{await useTone(toneFromPgp(d),true)}catch(e){fail(e)}return}
   if(!Array.isArray(d.changes)){fail(Error('No list of changes was found in that text.'));return}
-  const bad=[];let n=0;
+  const bad=[],each=[];let n=0;
   await work('Applying changes',async step=>{mark();for(const[i,ch]of d.changes.entries()){step(i/d.changes.length,'Change '+(i+1));const b=blk(ch?.block);
     try{if(!b)throw 0;
       if(ch.model){const m=[...MODELS.values()].find(m=>(m.name===ch.model||m.sym===ch.model)&&(b.empty?m.group==='Effect':m.group===mdl(b).group));if(!m)throw 0;await S.pd.model(b.raw,m.id);await sleep(120);await refresh(S.act);n++;continue}
       if(b.empty)throw 0;
       if('on'in ch){await S.pd.bypass(b.raw,!!ch.on);n++;continue}
-      const m=mdl(b),k=m.params.findIndex(p=>p.key===ch.param||pretty(p.key)===ch.param),p=m.params[k];if(k<0||typeof ch.value!=='boolean'&&!Number.isFinite(ch.value)||typeof ch.value==='number'&&p.vt!==2&&(ch.value<p.min||ch.value>p.max))throw 0;
+      const m=mdl(b),k=m.params.findIndex(p=>p.key===ch.param||pretty(p.key)===ch.param),p=m.params[k];if(Array.isArray(ch.values)){if(k<0||ch.values.length!==4||!canVary(S.pr,b.raw,k)||!ch.values.every(x=>p.vt===2?typeof x==='boolean':Number.isFinite(x)&&x>=p.min&&x<=p.max))throw 0;each.push([keyOf(b.raw,k),ch.values.map(x=>like(b.vals[k],x))]);n++;continue}if(k<0||typeof ch.value!=='boolean'&&!Number.isFinite(ch.value)||typeof ch.value==='number'&&p.vt!==2&&(ch.value<p.min||ch.value>p.max))throw 0;
       const o=b.vals[k],w=typeof o==='boolean'?!!ch.value:o instanceof Flt?new Flt(+ch.value):Math.round(ch.value),x=k>=b.main;await S.pd.param(b.raw,x?k-b.main:k,w,x);n++}
-    catch(e){if(e instanceof Gone)throw e;bad.push('#'+(i+1)+' '+(ch?.param||ch?.model||'on/off'))}}if(!n)S.undo.pop();await refresh(S.act)});
+    catch(e){if(e instanceof Gone)throw e;bad.push('#'+(i+1)+' '+(ch?.param||ch?.model||'on/off'))}}if(!n)S.undo.pop();await refresh(S.act);if(each.length){const t=snapState(S.pr);for(const[k,v]of each){const[r,i]=unKey(k);t.par[k]=v;t.blocks.find(x=>x.raw===r).vals[i]=v[t.snap]}await applyState(S.pd,S.pr,t);await refresh(S.act)}});
   if(n)S.dirty=true;render();say(n+' of '+d.changes.length+' changes applied'+(bad.length?'. Skipped: '+bad.join(', '):''),bad.length?'bad':'ok')}
 function loadFile(f){f.text().then(async t=>{const d=JSON.parse(t);if(d.type==='tone-bench-pedal'){const p=revivePedal(d.pedal);mine=[p,...mine.filter(x=>x.id!==p.id)];keepMine();if(S.pr){S.view='pedals';draw()}say(p.name+' added to your pedals','ok');return}if(d.type==='tone-bench-backup'){S.bk=d.presets;S.tab='tones';drawList();say(d.presets.length+' presets from your backup are in the Tones tab','ok');return}const tn=toneFromPgp(d);tn.pickup='any';tn.file=true;const same=tones.findIndex(t=>t.file&&t.name===tn.name);if(same>=0)tones.splice(same,1);tones.unshift(tn);S.tab='tones';drawList();await useTone(tn,true)}).catch(e=>fail(Error('Could not open that file: '+e.message)))}
 
@@ -191,7 +218,7 @@ function drawList(){const L=$('#list'),q=$('#q').value.toLowerCase();document.qu
     const styles=['All',...new Set(tones.map(t=>noteOf(t)?.[1]).filter(Boolean))];
     const list=tones.filter(t=>S.style==='All'||noteOf(t)?.[1]===S.style).sort((a,b)=>pref.pickup==='any'?0:(b.pickup===pref.pickup)-(a.pickup===pref.pickup));
     L.replaceChildren(...[el('div',{class:'fit'},el('span',{},'Fit tones to'),seg('pickup',[['any','Any pickup'],['hb','Bridge humbucker'],['ml','ML neck']]),seg('out',[['pa','PA'],['phones','Headphones']])),el('div',{class:'chips'},...styles.map(x=>el('button',{class:S.style===x?'on':'',onclick:()=>{S.style=x;drawList()}},x))),
-      ...list.map(t=>el('div',{class:'tone'},el('h3',{},t.name),el('p',{},noteOf(t)?noteOf(t)[2]+'. '+PUN[t.pickup]+', '+Math.round(t.tempo)+' BPM.':'From a tone file'),el('button',{onclick:()=>useTone(t)},'Load on pedal'))),el('button',{class:'wide',onclick:()=>$('#file').click()},'Open a tone file'),(S.bk||cp).length?el('p',{class:'dim pad'},'Saved sounds from your pedal. Bringing one back restores its effects, knobs and snapshots, but not footswitch or expression pedal assignments.'):null,...(S.bk||[]).map(c=>back(c,'From your backup, slot '+slotName(c.slot))),...cp.map(c=>back(c,'Safety copy of '+slotName(c.slot)+', '+new Date(c.when).toLocaleDateString()))].filter(Boolean));return}
+      ...list.map(t=>el('div',{class:'tone'},el('h3',{},t.name),el('p',{},noteOf(t)?noteOf(t)[2]+'. '+PUN[t.pickup]+', '+Math.round(t.tempo)+' BPM.':'From a tone file'),el('button',{onclick:()=>useTone(t)},'Load on pedal'))),el('button',{class:'wide',onclick:()=>$('#file').click()},'Open a tone file'),(S.bk||cp).length?el('p',{class:'dim pad'},'Saved sounds from your pedal. Bringing one back restores its effects, knobs, snapshots and footswitches. Custom footswitch names and colours are not kept.'):null,...(S.bk||[]).map(c=>back(c,'From your backup, slot '+slotName(c.slot))),...cp.map(c=>back(c,'Safety copy of '+slotName(c.slot)+', '+new Date(c.when).toLocaleDateString()))].filter(Boolean));return}
   const names=S.names[S.tab],sl=S.tab==='user'?1:0;
   L.replaceChildren(...(names.length?names.map((n,i)=>!q||n.toLowerCase().includes(q)||slotName(i).toLowerCase().includes(q)?el('button',{class:'row'+(S.act&&S.act.setlist===sl&&S.act.slot===i?' on':''),onclick:()=>openPreset(sl,i)},el('b',{},slotName(i)),el('span',{},n)):null).filter(Boolean):[el('p',{style:'color:var(--dim);padding:0 9px'},'Your presets appear here once the pedal is connected.')]))}
 const mdl=b=>b.m?b.m:b.raw===0?INPUT:MODELS.get(b.id);
@@ -215,6 +242,10 @@ function control(b,i){const p=mdl(b).params[i],v=b.vals[i];
   if(typeof v==='boolean'){const x=el('button',{class:'tg'+(v?' on':''),'aria-pressed':String(v)},show(p,v));x.onclick=()=>{setParam(b,i,!b.vals[i]);const n=b.vals[i];x.textContent=show(p,n);x.className='tg'+(n?' on':'');x.setAttribute('aria-pressed',String(n))};return el('div',{class:'k'},el('span',{class:'n'},pretty(p.key)),x)}
   if(!(v instanceof Flt)&&p.ctl?.l){const id='p'+i,base=+p.min||0;return el('div',{class:'k'},el('label',{for:id},pretty(p.key)),el('select',{id,onchange:e=>setParam(b,i,+e.target.value)},...p.ctl.l.map((t,j)=>el('option',{value:j+base,selected:j+base===v},t))))}
   return dial(b,i)}
+const strips=new Map(),unify=k=>change(pr=>{const t=snapState(pr);if(!t.par[k])return null;delete t.par[k];return t}).then(r=>r&&say('That knob is the same in all four snapshots again.','ok'));
+/** A knob, and under it four little bars if it differs between snapshots. */
+function knob(b,i){const c=control(b,i),k=keyOf(b.raw,i);if(!b.raw||!S.pr.par[k])return c;const p=mdl(b).params[i],lo=+p.min,hi=+p.max,bar=el('button',{class:'vs',title:'Different in each snapshot. Press to make it the same everywhere.'}),paint=()=>{const v=S.pr.par[k];if(!v)return;bar.replaceChildren(...v.map((x,s)=>el('i',{class:s===S.pr.snap?'on':'',style:'--l:'+LIGHTS[S.pr.snaps[s].color||0][1]+';height:'+Math.round(4+16*Math.min(1,Math.max(0,((Number(num(x))||0)-(lo||0))/((hi||1)-(lo||0)))))+'px'})));bar.setAttribute('aria-label',pretty(p.key)+' differs by snapshot: '+v.map((x,s)=>snapName(s)+' '+(x==null?'not set':show(p,x))).join(', ')+'. Press to make it the same everywhere.')};
+  bar.onclick=async()=>{if(await ask('Same in all four?',mdl(b).name+' '+pretty(p.key)+' will be '+show(p,S.pr.par[k][S.pr.snap])+' in every snapshot, as it is in '+snapName(S.pr.snap)+' now.',[['Keep them different',null],['Same in all',1,1]]))unify(k)};paint();strips.set(k,paint);c.append(bar);return c}
 const release=e=>{if(!S.drag||e.type==='blur'&&e.target!==window)return;S.drag=false;if(S.late){S.late=false;setTimeout(draw)}};for(const k of['pointerup','pointercancel','blur'])addEventListener(k,release,true);
 /** Remember what is being typed, ticked, opened or focused, and put it back after the page is redrawn. */
 function hold(M){const a=document.activeElement,path=[],kept={},on=a&&a!==M&&M.contains(a);if(on)for(let n=a;n!==M;n=n.parentNode)path.unshift([...n.parentNode.children].indexOf(n));
@@ -222,7 +253,7 @@ function hold(M){const a=document.activeElement,path=[],kept={},on=a&&a!==M&&M.c
   return()=>{for(const e of M.querySelectorAll('[data-k]')){const k=e.dataset.k;if(!(k in kept)||k==='bpm'&&!(on&&a.dataset.k==='bpm'))continue;if(e.type==='checkbox')e.checked=kept[k];else if(e.tagName==='DETAILS')e.open=kept[k];else e.value=kept[k]}
     if(!on)return;let n=M;for(const i of path)n=n?.children[i];if(n&&n.tagName===a.tagName&&n.classList[0]===a.classList[0]){n.focus({preventScroll:true});if(at)n.setSelectionRange(...at)}}}
 const DEEP=new Set(['Sag','Hum','Ripple','Bias','BiasX','@trails','Headroom','Scale','SyncSelect2','TempoSync2']);
-function draw(){if(S.drag&&S.pr){S.late=true;return}const M=$('#main');
+function draw(){if(S.drag&&S.pr){S.late=true;return}strips.clear();const M=$('#main');
   if(!S.pr){M.replaceChildren(el('div',{class:'hello'},el('h2',{},PHONE?'Shape your POD Go from your phone':'Shape your POD Go from your computer'),el('p',{},'Turn amp and effect knobs on screen and hear them right away. Load the tones Claude built for you, then save the ones you like.'),
     el('div',{class:'go'},el('button',{class:'main',onclick:()=>connect()},'Connect pedal'),el('button',{onclick:()=>connect(true)},'Try it without a pedal')),
     el('ol',{},el('li',{},PHONE?'Connect the POD Go to this phone with a USB-C adapter and switch it on.':'Plug the POD Go into this computer by USB and switch it on.'),el('li',{},'Close POD Go Edit and any recording software.'),el('li',{},'Press Connect pedal and pick POD Go from the list.')),
@@ -233,20 +264,22 @@ function draw(){if(S.drag&&S.pr){S.late=true;return}const M=$('#main');
     const m=MODELS.get(x.id),c='--c:'+(COL[m?.cat]||'#8a8f94');
     return el('div',{class:'wrap',style:c},el('button',{class:'blk'+(x.on?'':' off')+(x.raw===S.sel?' sel':''),style:c,onclick:()=>{S.sel=x.raw;S.view='knobs';draw();S.pd.focus(x.raw).catch(e=>log(e.message))}},el('small',{},x.looper?'Looper':KIND[m?.cat]||m?.cat||'Block'),el('strong',{},m?.name||'Looper')),el('button',{class:'sw','aria-pressed':String(x.on),'aria-label':(m?.name||'Block')+(x.on?' is on':' is off'),onclick:()=>toggle(x)},el('i',{class:'led'+(x.on?' on':'')}),x.on?'On':'Off'))}));
   const kids=[el('div',{class:'top'},el('div',{},el('h2',{},S.act.name),el('p',{},(S.act.setlist===1?'User ':'Factory ')+slotName(S.act.slot)+(S.dirty?', not saved':''))),el('div',{class:'tp'},el('label',{for:'bpm'},'BPM'),el('input',{id:'bpm','data-k':'bpm',type:'number',min:40,max:240,value:Math.round(p.tempo),onchange:e=>setTempo(+e.target.value)}),el('button',{onclick:()=>S.demo?say('The tuner needs a real pedal.'):Midi.tuner().then(()=>say('Tuner switched on the pedal')).catch(fail)},'Tuner'),el('button',{onclick:()=>{download(S.act.name.replace(/[^\w .-]/g,'_')+'.pgp',JSON.stringify(toPgp(S.pr,S.act.name,TONES[0]),null,1));say('Tone file saved to your Downloads folder','ok')}},'Export'))),
-    el('div',{class:'snaps'},...p.snaps.map((s,i)=>el('button',{class:i===p.snap?'on':'','aria-pressed':String(i===p.snap),style:'--l:'+LIGHTS[s.color||0][1],onclick:()=>goSnap(i)},el('i',{class:'lt'}),s.name||'Snapshot '+(i+1))),el('button',{class:'sed',onclick:editSnaps},'Names and lights')),chain];
+    el('div',{class:'snaps'},...p.snaps.map((s,i)=>el('button',{class:i===p.snap?'on':'','aria-pressed':String(i===p.snap),style:'--l:'+LIGHTS[s.color||0][1],onclick:()=>goSnap(i)},el('i',{class:'lt'}),s.name||'Snapshot '+(i+1))),el('button',{class:'sed',onclick:editSnaps},'Names and lights')),
+    el('div',{class:'scope',role:'group','aria-label':'Which snapshots changes go to'},el('span',{},'Changes go to'),el('button',{class:S.only?'':'on','aria-pressed':String(!S.only),onclick:()=>{S.only=false;draw()}},'All snapshots'),el('button',{class:S.only?'on':'','aria-pressed':String(S.only),onclick:()=>{S.only=true;draw()}},'Only '+snapName(p.snap))),chain];
   const finds=inspect(p),warn=finds.filter(f=>f.level>0).length,box=[];
-  kids.push(el('div',{class:'vtabs',role:'tablist'},...[['coach','Coach'+(warn?' ('+warn+')':'')],['pedals','Pedals'],['knobs','Knobs'],['listen','Listen']].map(([k,t])=>el('button',{role:'tab','aria-selected':String(S.view===k),onclick:()=>{S.view=k;draw()}},t))));
+  kids.push(el('div',{class:'vtabs',role:'tablist'},...[['coach','Coach'+(warn?' ('+warn+')':'')],['pedals','Pedals'],['knobs','Knobs'],['snaps','Snapshots'],['listen','Listen']].map(([k,t])=>el('button',{role:'tab','aria-selected':String(S.view===k),onclick:()=>{S.view=k;draw()}},t))));
   if(S.view==='coach')box.push(coachPanel(finds));
   if(S.view==='listen')box.push(listenPanel());
   if(S.view==='pedals')box.push(pedalPanel());
+  if(S.view==='snaps')box.push(snapPanel());
   if(S.view==='knobs'){
   if(b&&!b.empty&&MODELS.has(b.id)){const m=mdl(b),idx=b.vals.map((_,i)=>i).filter(i=>m.params[i]),a=idx.filter(i=>!DEEP.has(m.params[i].key)),d=idx.filter(i=>DEEP.has(m.params[i].key));
-    box.push(el('section',{class:'edit'},el('div',{class:'hd'},el('h3',{},m.name),PHONE?el('span',{class:'dim'},'Slide a knob sideways to turn it'):null,b.looper?null:el('button',{onclick:()=>pick(b)},'Change model'),...(m.group==='Effect'&&!b.looper?[el('button',{onclick:()=>move(b,-1),disabled:!near(b,-1)},'Move earlier'),el('button',{onclick:()=>move(b,1),disabled:!near(b,1)},'Move later'),el('button',{onclick:()=>remove(b)},'Remove')]:[])),el('div',{class:'knobs'},...a.map(i=>control(b,i))),d.length?el('details',{open:S.deep,ontoggle:e=>S.deep=e.target.open},el('summary',{},'More settings'),el('div',{class:'knobs'},...d.map(i=>control(b,i)))):null))}
+    box.push(el('section',{class:'edit'},el('div',{class:'hd'},el('h3',{},m.name),PHONE?el('span',{class:'dim'},'Slide a knob sideways to turn it'):null,b.looper?null:el('button',{onclick:()=>pick(b)},'Change model'),...(m.group==='Effect'&&!b.looper?[el('button',{onclick:()=>move(b,-1),disabled:!near(b,-1)},'Move earlier'),el('button',{onclick:()=>move(b,1),disabled:!near(b,1)},'Move later'),el('button',{onclick:()=>remove(b)},'Remove')]:[])),el('div',{class:'knobs'},...a.map(i=>knob(b,i))),d.length?el('details',{open:S.deep,ontoggle:e=>S.deep=e.target.open},el('summary',{},'More settings'),el('div',{class:'knobs'},...d.map(i=>knob(b,i)))):null))}
   if(p.inVals){const g=p.inVals;box.push(el('section',{class:'edit'},el('div',{class:'hd'},el('h3',{},'Noise gate')),el('div',{class:'knobs'},...g.map((_,i)=>control({raw:0,id:0,vals:g,main:3},i)))))}
   }
   kids.push(...box);
   kids.push(foot());const keep=M.scrollTop,back=hold(M);M.replaceChildren(...kids);back();chain.scrollLeft=left;M.scrollTop=keep;drawStage()}
-const remove=b=>change(pr=>{const t=snapState(pr);clearSlot(t,b.raw);return t});const clearSlot=(t,r)=>Object.assign(t.blocks.find(x=>x.raw===r),{empty:true,id:undefined,vals:undefined});
+const remove=b=>change(pr=>{const t=snapState(pr);clearSlot(t,b.raw);return t});const clearSlot=(t,r)=>dropKeys(t,r)||delete t.fs[r]&&Object.assign(t.blocks.find(x=>x.raw===r),{empty:true,id:undefined,vals:undefined});
 function pick(b){const g=b.empty?'Effect':mdl(b).group,list=[...MODELS.values()].filter(m=>m.group===g&&!/^Mandatory/.test(m.sub));const box=el('div',{class:'pick'}),s=el('input',{type:'search',placeholder:'Search models','aria-label':'Search models'});let done;
   const fill=()=>{const q=s.value.toLowerCase(),by={};for(const m of list)if(m.name.toLowerCase().includes(q))(by[g==='Amp'||g==='Cab'?m.sub||m.cat:KIND[m.cat]||m.cat]??=[]).push(m);box.replaceChildren(...Object.entries(by).flatMap(([c,ms])=>[el('h4',{},c),...ms.sort((x,y)=>x.name.localeCompare(y.name)).map(m=>el('button',{onclick:()=>{done=m;$('#dlg').close()}},m.name))]))};s.oninput=fill;fill();
   ask(b.empty?'Add an effect':'Change model',[s,box],[['Cancel',null]]).then(()=>{if(done)setModel(b,done)})}
@@ -256,13 +289,24 @@ function coachPanel(finds){const q=el('input',{type:'text','data-k':'say','aria-
     el('div',{class:'str',role:'group','aria-label':'How big a change'},el('span',{},'Size of change'),...[[.5,'Small'],[1,'Normal'],[1.7,'Bold']].map(([v,t])=>el('button',{class:S.str===v?'on':'','aria-pressed':String(S.str===v),onclick:()=>{S.str=v;draw()}},t))),
     L&&L.notes.length?el('div',{class:'did'},el('h4',{},L.title),el('ul',{},...L.notes.map(n=>el('li',{},el('b',{},n.what),' ',n.from?n.from+' to '+n.to:n.to,n.why?el('span',{},n.why):null))),el('div',{class:'go'},el('button',{onclick:undo},'Undo'),L.again?el('button',{onclick:L.again},'More of this'):null)):null,
     el('h4',{},finds.length?'What I would change in this preset':'This preset checks out'),finds.length?el('div',{class:'finds'},...finds.map(f=>el('div',{class:'find l'+f.level},el('div',{},el('strong',{},f.title),el('p',{},f.text)),f.fix?el('button',{onclick:()=>runDraft(pr=>inspect(pr).find(k=>k.title===f.title)?.fix()||{notes:[]},f.title)},f.label):null))):el('p',{class:'dim'},'No problems found with filtering, effects, gate or snapshots. Use the buttons above to shape it by ear.'))}
+/* what differs between snapshots */
+const tailorNow=()=>runDraft(pr=>tailor(pr),'Tailored to each snapshot',tailorNow,'each');
+function snapPanel(){const p=S.pr,ks=Object.keys(p.par).filter(k=>modelOf(blk(unKey(k)[0]))).sort((a,b)=>{const[x,i]=unKey(a),[y,j]=unKey(b);return x-y||i-j}),jobs=p.snaps.map(s=>roleOf(s.name)),L=S.last,JOB={lead:'louder, with more sustain and delay',drive:'a little more drive and less wash',clean:'cleaner and drier, so there is room to build',swell:'bigger and wetter'};
+  return el('section',{class:'edit'},el('h4',{style:'margin-top:0'},'Tailor each snapshot'),
+    jobs.some(Boolean)?el('ul',{class:'jobs'},...p.snaps.map((s,i)=>el('li',{},el('i',{class:'lt',style:'--l:'+LIGHTS[s.color||0][1]}),el('b',{},snapName(i)),' ',jobs[i]?JOB[jobs[i]]:'left as it is'))):el('p',{},'Give the snapshots names such as VERSE, CHORUS, LEAD and SWELL first, so the program knows what each one is for.'),
+    el('div',{class:'go'},el('button',{class:jobs.some(Boolean)?'main':'',disabled:!jobs.some(Boolean),onclick:tailorNow},'Tailor them'),jobs.every(Boolean)?null:el('button',{onclick:editSnaps},'Names and lights')),
+    L?.again===tailorNow&&L.notes.length?el('div',{class:'did'},el('h4',{},'What changed'),el('ul',{},...L.notes.map(n=>el('li',{},el('b',{},n.what),' ',n.from?n.from+' to '+n.to:n.to,n.why?el('span',{},n.why):null))),el('div',{class:'go'},el('button',{onclick:undo},'Undo'),el('button',{onclick:tailorNow},'More of this'))):null,
+    el('h4',{},'Knobs that differ'),ks.length?el('div',{class:'dif'},el('div',{class:'dr dh'},el('span',{}),...p.snaps.map((s,i)=>el('button',{class:i===p.snap?'on':'',onclick:()=>goSnap(i)},/^snapshot/i.test(s.name)||!s.name?'ABCD'[i]:s.name)),el('span',{})),
+      ...ks.map(k=>{const[r,i]=unKey(k),b=blk(r),m=modelOf(b),q=m.params[i];return el('div',{class:'dr'},el('span',{},el('b',{},m.name),' '+pretty(q.key)),...p.par[k].map((v,s)=>el('button',{class:s===p.snap?'on':'','aria-label':m.name+' '+pretty(q.key)+' in '+snapName(s)+', '+(v==null?'not set':show(q,v))+'. Press to change it.',onclick:async()=>{S.sel=r;S.view='knobs';S.only=true;if(s!==S.pr.snap)await goSnap(s);else draw()}},v==null?'?':show(q,s===p.snap?b.vals[i]:v))),el('button',{class:'un',onclick:()=>unify(k)},'Same in all'))})):
+      el('p',{class:'dim'},'None yet: every knob is the same in all four snapshots. Choose “Only '+snapName(p.snap)+'” above, then turn a knob, use the Coach or a custom pedal. Or press Tailor them.'),
+    ks.length?el('p',{class:'dim'},'Press a value to go there and change it. This needs Snapshot Edits set to Recall on the POD Go (Global Settings, Preferences).'):null)}
 /* custom pedals */
 let mine=(store.get('pedals')||[]).flatMap(p=>{try{return[revivePedal(p)]}catch{return[]}});const allPeds=()=>[...mine,...PEDALS],keepMine=()=>store.set('pedals',mine)||fail(Error('This browser would not store your pedal.')),blkName=b=>b.empty?'an empty slot':modelOf(b)?.name||'block';
 function pedalBox(f){const{ped}=f,fake={raw:-1,m:{name:ped.name,col:'#f0ede6',params:ped.knobs.map(k=>({key:k.name,min:0,max:10,def:k.at,ctl:{s:1,f:[[-1e9,1e9,'%.1f',1]]}}))},vals:f.pos.map(x=>new Flt(x)),turn(i,v){turnPedal(f,i,v)}};
   return el('div',{class:'ped'+(f.on?' lit':''),style:'--p:'+ped.col,role:'group','aria-label':ped.name+' pedal'},el('div',{class:'kn'},...ped.knobs.map((_,i)=>dial(fake,i))),el('h4',{},ped.name),el('div',{class:'st'},el('i',{}),el('button',{class:'foot','aria-pressed':String(f.on),onclick:()=>stomp(f)},f.on?'On':'Off')),
     el('div',{class:'ins',role:'group','aria-label':'Snapshots that use '+ped.name},el('span',{},'On in these snapshots'),...S.pr.snaps.map((s,i)=>el('button',{class:f.snaps[i]?'on':'','aria-pressed':String(f.snaps[i]),onclick:()=>pedalSnap(f,i)},/^snapshot/i.test(s.name)||!s.name?'ABCD'[i]:s.name))),
     el('div',{class:'more'},el('button',{onclick:()=>{S.sel=f.raws[0];S.view='knobs';draw()}},'Look inside'),el('button',{onclick:()=>dropPedal(f)},'Take it out')))}
-function turnPedal(f,n,v){const L=f.raws.map(blk);if(L.some((b,j)=>!b||b.empty||modelOf(b)?.sym!==f.ped.parts[j].sym))return;mark('ped'+f.raws[0]+n);f.pos[n]=v;for(const[j,key]of f.ped.knobs[n].map){const b=L[j],i=modelOf(b).params.findIndex(p=>p.key===key),w=pedalVals(f.ped,f.pos,j)[i];if(i<0||i>=b.vals.length)continue;b.vals[i]=w;send(b,i,w,f.ped.name+' '+f.ped.knobs[n].name)}}
+function turnPedal(f,n,v){const L=f.raws.map(blk);if(L.some((b,j)=>!b||b.empty||modelOf(b)?.sym!==f.ped.parts[j].sym))return;mark('ped'+f.raws[0]+n);f.pos[n]=v;for(const[j,key]of f.ped.knobs[n].map){const b=L[j],i=modelOf(b).params.findIndex(p=>p.key===key),w=pedalVals(f.ped,f.pos,j)[i];if(i<0||i>=b.vals.length)continue;put(b,i,w,f.ped.name+' '+f.ped.knobs[n].name)}}
 async function pedalSnap(f,i,to=!f.snaps[i]){if(await change(pr=>{const t=snapState(pr);for(const r of f.raws){if(t.blocks.find(b=>b.raw===r)?.empty!==false&&!modelOf(blk(r)))return null;t.snaps[i][r]=to;if(i===t.snap)t.blocks.find(b=>b.raw===r).on=to}return t}))say(f.ped.name+(to?' on in ':' off in ')+(S.pr.snaps[i].name||'snapshot '+(i+1)),'ok')}
 const stomp=(f,to=!f.on)=>pedalSnap(f,S.pr.snap,to);
 async function dropPedal(f){if(await change(pr=>{const t=snapState(pr);for(const r of f.raws)clearSlot(t,r);return t}))say(f.ped.name+' taken out. Undo brings it back.','ok')}
@@ -294,7 +338,10 @@ async function hearWords(alts){let list=alts;if(ears.always){list=alts.filter(a=
   if(!c){say('Heard “'+t+'”, but did not know what to change. Try “less harsh” or “turn on the delay”.');return}if(c.do==='unknown'){say(c.why);return}
   if(c.do==='stop'){ears.stop();return}if(S.busy||$('#dlg').open){say('Finish what is on screen first.');return}
   try{await act(c,t)}catch(e){fail(e)}}
-async function act(c,t){const b=c.raw!=null&&S.pr.blocks.find(x=>x.raw===c.raw);
+async function act(c,t){if(c.do==='in'){await goSnap(c.i);if(!S.pr)return;const was=S.only;S.only=true;try{await act(c.then,c.rest)}finally{S.only=was;draw()}return}
+  if(c.do==='scope'){S.only=c.only;draw();say(c.only?'Changes go to '+snapName(S.pr.snap)+' only':'Changes go to all snapshots','ok')}
+  if(c.do==='tailor'){S.view='snaps';await tailorNow()}
+  const b=c.raw!=null&&S.pr.blocks.find(x=>x.raw===c.raw);
   if(c.do==='undo'){if(S.undo.length)await undo();else say('There is nothing to undo.')}
   if(c.do==='redo'){if(S.redo.length)await redo();else say('There is nothing to redo.')}
   if(c.do==='compare')await compare();
@@ -325,7 +372,7 @@ function listenPanel(){const h=S.heard,ref=S.pr&&store.get('ref'),x=h&&hear(h,re
     h?el('div',{class:'bands'},...BANDS.map(([n],i)=>{const d=x.diff[i],w=Math.min(50,Math.abs(d)*3.3);return el('div',{},el('span',{},n),el('i',{class:'bar'},el('b',{style:(d<0?'right:50%':'left:50%')+';width:'+w+'%'})),el('span',{},(d>0?'+':'')+d.toFixed(1)+' dB'))})):null,
     h?el('p',{class:'dim'},'Compared with '+(ref?'your reference, “'+ref.name+'”':'a typical electric guitar in a mix, which is a rough guide')+'.'+(h.peak>-1?' The signal is clipping: turn down Ch Vol or the output.':'')):null,
     h?el('div',{class:'chips'},...(x.goals.length?x.goals.map(g=>el('button',{class:'on',onclick:()=>fixGoal(g)},'Fix: '+GOALS[g].t)):[el('span',{class:'dim'},'The balance is in a healthy range.')])):null,
-    lv?.length?el('div',{class:'did'},el('h4',{},'Snapshot volumes'),el('ul',{},...S.levels.map((v,i)=>{const mid=[...lv].sort((a,b)=>a-b)[lv.length>>1],d=v-mid,lead=/lead|solo|soar/i.test(S.pr.snaps[i].name);return el('li',{},el('b',{},S.pr.snaps[i].name),' ',v==null?'not heard':(d>0?'+':'')+d.toFixed(1)+' dB',v==null?null:el('span',{},lead?(d<2?'A lead usually wants 2 to 4 dB more. Switch to it and use “Lead not loud enough”.':'Good lead level.'):Math.abs(d)>2.5?'Noticeably '+(d>0?'louder':'quieter')+' than the rest. Adjust the Level of a drive or compressor used only here.':'In line with the rest.'))}))):null)}
+    lv?.length?el('div',{class:'did'},el('h4',{},'Snapshot volumes'),lv.length>1?el('div',{class:'go',style:'margin-bottom:8px'},el('button',{onclick:()=>{const L=S.levels;runDraft(pr=>balance(pr,L),'Volumes evened out',null,'each').then(()=>{S.levels=null;draw()})}},'Even them out')):null,el('ul',{},...S.levels.map((v,i)=>{const mid=[...lv].sort((a,b)=>a-b)[lv.length>>1],d=v-mid,lead=/lead|solo|soar/i.test(S.pr.snaps[i].name);return el('li',{},el('b',{},S.pr.snaps[i].name),' ',v==null?'not heard':(d>0?'+':'')+d.toFixed(1)+' dB',v==null?null:el('span',{},lead?(d<2?'A lead usually wants about 3 dB more.':'Good lead level.'):Math.abs(d)>2.5?'Noticeably '+(d>0?'louder':'quieter')+' than the rest.':'In line with the rest.'))}))):null)}
 /* names and lights shown on the pedal itself */
 async function editSnaps(){await inLine(settle);if(!S.pr)return;const rows=S.pr.snaps.map((s,i)=>{const n=el('input',{value:s.name,maxlength:10,'aria-label':'Name of snapshot '+'ABCD'[i]}),c=el('select',{'aria-label':'Light for snapshot '+'ABCD'[i]},...LIGHTS.map(([t],k)=>el('option',{value:k,selected:k===(s.color||0)},t))),d=el('i',{class:'lt'});const p=()=>d.style.setProperty('--l',LIGHTS[+c.value][1]);c.onchange=p;p();return{n,c,p,row:el('div',{class:'nl'},el('b',{},'ABCD'[i]),n,c,d)}});
   const easy=el('button',{onclick:()=>{const nm=rows.map((r,i)=>/^snapshot \d$/i.test(r.n.value)?['CLEAN','DRIVE','LEAD','SWELL'][i]:r.n.value.toUpperCase());roleColors(nm).forEach((c,i)=>{rows[i].n.value=nm[i];rows[i].c.value=c;rows[i].p()})}},'Simplify for me');
@@ -334,7 +381,7 @@ async function editSnaps(){await inLine(settle);if(!S.pr)return;const rows=S.pr.
   if(ok)say('Names and lights updated. Press Save to keep them.','ok');else if(S.pd){S.need=true;later()}render()}
 /* moving effects */
 function near(b,dir){const ok=S.pr.blocks.filter(x=>x.empty||(!x.looper&&MODELS.get(x.id)?.group==='Effect')).map(x=>x.raw),i=ok.indexOf(b.raw);return ok[i+dir]}
-async function move(b,dir){const to=near(b,dir);if(!to)return;S.sel=to;if(!await change(pr=>{const t=snapState(pr),a=b.raw,x=t.blocks.find(k=>k.raw===a),y=t.blocks.find(k=>k.raw===to);if(x.empty||x.id!==b.id)return null;t.blocks[t.blocks.indexOf(x)]={...y,raw:a};t.blocks[t.blocks.indexOf(y)]={...x,raw:to};for(const s of t.snaps)[s[a],s[to]]=[s[to],s[a]];return t}))S.sel=b.raw;if(S.pr)render()}
+async function move(b,dir){const to=near(b,dir);if(!to)return;S.sel=to;if(!await change(pr=>{const t=snapState(pr),a=b.raw,x=t.blocks.find(k=>k.raw===a),y=t.blocks.find(k=>k.raw===to);if(x.empty||x.id!==b.id)return null;t.blocks[t.blocks.indexOf(x)]={...y,raw:a};t.blocks[t.blocks.indexOf(y)]={...x,raw:to};for(const s of t.snaps)[s[a],s[to]]=[s[to],s[a]];swapKeys(t,a,to);return t}))S.sel=b.raw;if(S.pr)render()}
 async function setTempo(v){if(!(v>=40&&v<=240)){draw();return}const was=S.pr.tempo;S.pr.tempo=v;S.dirty=true;btns();if(S.demo){S.pd.link.dev.ed.tempo=v;draw();return}try{if(await Midi.tempo(v))say('Tempo set to '+v+' BPM','ok')}catch(e){if(S.pr)S.pr.tempo=was;fail(e)}draw()}
 /* songs and stage view */
 const reSong=fn=>{const cur=songs[S.song];fn();const i=songs.indexOf(cur);S.song=i<0?null:i;keepSongs();drawList();btns()};

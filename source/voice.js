@@ -6,6 +6,10 @@ const plain=s=>String(s).toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9. 
 function understand(said,{pr,sel,tones=[],songs=[],peds=[]}){
   const s=plain(said).replace(/^(please|okay|ok|can you|could you|hey) /,'').replace(/ please$/,'');if(!s)return null;
   if(/^(stop listening|stop talking|mic off|voice off)$/.test(s))return{do:'stop'};
+  if(/^(all|every)( the)? snapshots?$|^change (all|every)( the)? snapshots?$/.test(s))return{do:'scope',only:false};
+  if(/^(only|just) this (snapshot|one|sound)$|^this snapshot only$/.test(s))return{do:'scope',only:true};
+  if(/^tailor( (them|it|the|my|each|snapshots?|all))*$/.test(s))return{do:'tailor'};
+  const at=pr&&whereIn(s,pr.snaps);if(at){const c=understand(at.rest,{pr:viewSnap(pr,at.i),sel,tones:[],songs:[],peds});if(c&&!['unknown','snap','in','scope'].includes(c.do))return{do:'in',i:at.i,then:c,rest:at.rest}}
   if(/^(undo|undo that|go back|take that back)$/.test(s))return{do:'undo'};
   if(/^redo( that)?$/.test(s))return{do:'redo'};
   if(/^(hear|play) (the )?original$|^compare$|^back to my changes$/.test(s))return{do:'compare'};

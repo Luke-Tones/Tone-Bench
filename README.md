@@ -11,6 +11,7 @@ A browser-based editor and tone coach for the Line 6 POD Go. No install needed.
 - Live control of presets, amps, effects, snapshots and the noise gate
 - 19 ready-made tones
 - Tone coach: say "less harsh, more sustain" and it makes the changes
+- Per-snapshot knobs: send any change to all snapshots or only one, see what differs, or let it tailor each snapshot for its job
 - Custom pedals: seven built-in pedals where each knob moves several settings, plus a maker for your own
 - Voice control: press Talk and say "turn on the delay" or "go to lead". Chrome's speech service may process the audio online
 - Undo and before/after compare
@@ -25,7 +26,7 @@ A browser-based editor and tone coach for the Line 6 POD Go. No install needed.
 
 ## Good to know
 
-- Backups and safety copies keep effects, knobs and snapshots. They do not keep footswitch or expression pedal assignments, so export anything precious from POD Go Edit as well.
+- Backups and safety copies keep effects, knobs, snapshots and footswitches, but not custom footswitch names and colours. Export anything precious from POD Go Edit as well.
 - On the pedal, **Global Settings > Preferences > Snapshot Edits** must be on **Recall**, or changes to the other snapshots are thrown away as they are made.
 - If something goes wrong, **Save problem log** is at the bottom of the page under "About and troubleshooting".
 
