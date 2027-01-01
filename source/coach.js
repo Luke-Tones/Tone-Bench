@@ -1,6 +1,6 @@
 /* ---------- Coach: turns "it sounds harsh" into exact changes ---------- */
 const INPUT={name:'Input',params:[{key:'Noise Gate',min:false,max:true,vt:2},{key:'Threshold',min:-96,max:0,vt:1,ctl:{s:1,f:[[-1e9,1e9,'%.0f dB',1]]}},{key:'Decay',min:0,max:1,vt:1,ctl:{s:10,f:[[-1e9,1e9,'%.1f',1]]}}]};
-const snapState=pr=>({snap:pr.snap,inVals:pr.inVals&&[...pr.inVals],blocks:pr.blocks.map(b=>({...b,vals:b.vals&&[...b.vals]}))});
+const snapState=pr=>({snap:pr.snap,snaps:pr.snaps.map(s=>[...s.on]),inVals:pr.inVals&&[...pr.inVals],blocks:pr.blocks.map(b=>({...b,vals:b.vals&&[...b.vals]}))});
 const modelOf=b=>b&&!b.empty?MODELS.get(b.id):null;
 class Draft{
   constructor(pr,str=1){this.t=snapState(pr);this.str=str;this.notes=[];
@@ -16,7 +16,7 @@ class Draft{
   add(b,key,d,why){const v=this.get(b,...[].concat(key));return v===undefined?false:this.set(b,key,v+d*this.str,why)}
   mul(b,key,f,why){const v=this.get(b,...[].concat(key));return v===undefined?false:this.set(b,key,v*(1+(f-1)*this.str),why)}
   on(b,x,why){if(!b||b.on===x)return false;b.on=x;this.notes.push({what:modelOf(b).name,from:x?'off':'on',to:x?'on':'off',why});return true}
-  put(b,sym,params,why){const m=BYSYM.get(sym);if(!b||!m)return false;b.empty=false;b.id=m.id;b.on=true;b.main=m.main;b.vals=m.params.map(p=>wire(p,params[p.key]??p.def));this.notes.push({what:m.name,from:'',to:'added',why});return true}
+  put(b,sym,params,why){const m=BYSYM.get(sym);if(!b||!m)return false;b.empty=false;b.id=m.id;b.on=true;b.main=m.main;b.vals=m.params.map(p=>wire(p,params[p.key]??p.def));this.t.snaps?.forEach(s=>s[b.raw]=true);this.notes.push({what:m.name,from:'',to:'added',why});return true}
   slot(before){const a=this.amp?.raw??99;return this.free.find(b=>b.empty&&(b.raw<a)===before)}
   get liveDrives(){const on=this.drives.filter(b=>b.on);return on}
 }
@@ -85,6 +85,11 @@ async function applyState(pd,pr,t){
     for(let i=0;i<n.vals.length;i++)if(fresh||num(c.vals[i])!==num(n.vals[i])){const x=i>=n.main;await pd.param(n.raw,x?i-n.main:i,n.vals[i],x)}
     if(fresh||c.on!==n.on)await pd.bypass(n.raw,n.on);
     Object.assign(c,{...n,vals:[...n.vals]});const s=pr.snaps[pr.snap];if(s)s.on[n.raw]=n.on}
+  if(t.snaps){ // on and off in the other snapshots
+    if(struct){await sleep(60);pr.snaps=readPreset(await pd.current()).snaps}
+    let moved=false;for(let i=0;i<t.snaps.length;i++){if(i===t.snap||!pr.snaps[i])continue;const d=t.blocks.filter(n=>!n.empty&&t.snaps[i][n.raw]!=null&&pr.snaps[i].on[n.raw]!==t.snaps[i][n.raw]);if(!d.length)continue;
+      moved=true;await pd.snapshot(i);await sleep(50);for(const n of d){await pd.bypass(n.raw,t.snaps[i][n.raw]);pr.snaps[i].on[n.raw]=t.snaps[i][n.raw]}}
+    if(moved){await pd.snapshot(t.snap);await sleep(80)}}
   return struct;
 }
 /** Turn what is on the pedal into a standard .pgp file. */

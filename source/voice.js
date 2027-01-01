@@ -3,7 +3,7 @@ const NUMS={zero:0,one:1,two:2,to:2,three:3,four:4,for:4,five:5,six:6,seven:7,ei
 const KINDS=[[/\b(reverb|verb)\b/,m=>m.cat==='Reverb'],[/\b(delay|echo)\b/,m=>m.cat==='Delay'],[/\b(compressor|compression)\b/,m=>m.cat==='Dyn'],[/\b(drive|overdrive|distortion|boost)\b/,m=>m.cat==='Dist'],[/\b(chorus|modulation)\b/,m=>m.cat==='Mod'],[/\bwah\b/,m=>m.cat==='Wah'],[/\b(eq|equalizer)\b/,m=>m.cat==='EQ']];
 const plain=s=>String(s).toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9. ]+/g,' ').replace(/\.(?!\d)/g,' ').replace(/\s+/g,' ').trim();
 /** pr: preset on the pedal, sel: selected block, tones and songs: names. Returns {do, ...} or null. */
-function understand(said,{pr,sel,tones=[],songs=[]}){
+function understand(said,{pr,sel,tones=[],songs=[],peds=[]}){
   const s=plain(said).replace(/^(please|okay|ok|can you|could you|hey) /,'').replace(/ please$/,'');if(!s)return null;
   if(/^(stop listening|stop talking|mic off|voice off)$/.test(s))return{do:'stop'};
   if(/^(undo|undo that|go back|take that back)$/.test(s))return{do:'undo'};
@@ -18,6 +18,8 @@ function understand(said,{pr,sel,tones=[],songs=[]}){
   const snap=s.replace(/^(go to|switch to|change to|give me|snapshot)( the)? /,'').replace(/ (snapshot|sound|part)$/,''),named=pr?.snaps.findIndex(x=>plain(x.name)===snap);
   if(named>=0)return{do:'snap',i:named};
   m=s.match(/^(?:go to |switch to )?snapshot (\d|one|two|to|three|four|for|a|b|c|d)$/);if(m){const k=/^\d$/.test(m[1])?+m[1]:'abcd'.includes(m[1])?'abcd'.indexOf(m[1])+1:NUMS[m[1]];if(k>=1&&k<=4)return{do:'snap',i:k-1}}
+  const pd=s.match(/^(?:add|load|use|give me|put in)(?: the| a)? (.+?)(?: pedal)?$/),pi=pd?peds.findIndex(p=>plain(p.name)===pd[1]):-1;if(pi>=0)return{do:'pedal',i:pi};
+  const po=s.match(/^(?:turn |switch )?(on|off) (?:the )?(.+?)(?: pedal)?$|^(?:turn |switch )?(?:the )?(.+?)(?: pedal)? (on|off)$/),pj=po?peds.findIndex(p=>plain(p.name)===(po[2]||po[3])):-1;if(pj>=0)return{do:'stomp',i:pj,on:(po[1]||po[4])==='on'};
   m=s.match(/^(?:load|open|play|give me)(?: the)? (.+?)(?: tone| preset| song)?$/);
   if(m){const q=m[1],hit=(l,f)=>{const x=l.findIndex(t=>plain(f(t))===q);return x>=0?x:l.findIndex(t=>plain(f(t)).startsWith(q)||(q.length>4&&plain(f(t)).includes(q)))};const g=hit(songs,x=>x.title);if(g>=0)return{do:'goto',i:g};const t=hit(tones,x=>x.name);if(t>=0)return{do:'tone',i:t};return{do:'unknown',why:'No song or tone called “'+q+'” was found.'}}
   if(pr){
