@@ -9,3 +9,4 @@ fu=open(F+'ui.js').read().replace("const $=i=>document.getElementById(i),","cons
 FX='{html:'+esc(json.dumps('<style>'+css+'</style>'+body))+',run(root){const DSP='+esc(json.dumps(open(F+'dsp.js').read()))+';'+fu+'\nreturn()=>{try{src?.stop()}catch{}if(ctx)stop()}}}'
 for k,v in{'CORE':open('core.js').read(),'MOCK':open('mock.js').read(),'COACH':open('coach.js').read(),'VOICE':open('voice.js').read(),'PEDALS':open('pedals.js').read(),'CATALOG':esc(open('catalog.json').read()),'TONES':esc(json.dumps(t,separators=(',',':'))),'FIXER':FX,'UI':open('ui.js').read()}.items():h=h.replace('/*'+k+'*/',v)
 open('../index.html','w').write(h);print(len(h))
+open('../note-fixer.html','w').write(fp.replace('/*DSP*/',esc(json.dumps(open(F+'dsp.js').read()))).replace('/*UI*/',open(F+'ui.js').read()))

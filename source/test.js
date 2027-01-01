@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const src=fs.readFileSync('core.js','utf8')+fs.readFileSync('mock.js','utf8')+fs.readFileSync('coach.js','utf8')+fs.readFileSync('voice.js','utf8')+fs.readFileSync('pedals.js','utf8')+`
-;globalThis.X={PEDALS,findPedals,planPedal,makePedal,pedalVals,understand,loadCatalog,MODELS,BYSYM,toneFromPgp,toneFromPreset,readPreset,applyTone,checkTone,planTone,Pedal,MockDevice,blankPreset,presetFromTone,frame,mp,Flt,pack,unpack,show,wire,HS,WS,ES,OPEN_PRESETS,openObj,readEvent,GOALS,coach,inspect,goalsFrom,applyState,snapState,toPgp,fitTone,num};`;
+;globalThis.X={coachAll,withState,scanNames,Midi,Draft,PEDALS,findPedals,planPedal,makePedal,pedalVals,understand,loadCatalog,MODELS,BYSYM,toneFromPgp,toneFromPreset,readPreset,applyTone,checkTone,planTone,Pedal,MockDevice,blankPreset,presetFromTone,frame,mp,Flt,pack,unpack,show,wire,HS,WS,ES,OPEN_PRESETS,openObj,readEvent,GOALS,coach,inspect,goalsFrom,applyState,snapState,toPgp,fitTone,num};`;
 vm.runInThisContext(src);const X=globalThis.X;X.loadCatalog(JSON.parse(fs.readFileSync('catalog.json')));
 const h=b=>Buffer.from(b).toString('hex'),{mp,Flt}=X;
 (async()=>{
@@ -41,6 +41,22 @@ const h=b=>Buffer.from(b).toString('hex'),{mp,Flt}=X;
  assert.equal(await pd.stored(1,90),null);
  const back=X.toneFromPreset(X.readPreset(await pd.stored(1,5)),'x');await pd.recall(1,0);let pr=X.readPreset(await pd.current());let r=await X.applyTone(pd,back,pr);assert.deepEqual(X.checkTone(back,r.plan,X.readPreset(await pd.current())),[]);
  dev.turn(6,0,new Flt(.77));let ev=[];for(let i=0;i<20;i++){ev.push(...await pd.poll())}assert(ev.some(e=>e.t==='param'&&e.raw===6&&Math.abs(e.v.v-.77)<1e-6));
+ // several wishes at once build on each other, at every pairing
+ {const p=X.readPreset(dev.blob(dev.ed)),K=Object.keys(X.GOALS);for(const a of K)for(const b of K){const d=X.coachAll([a,b],p,1,'');assert.equal(d.t.snaps.length,4);assert(d.t.snaps.every(s=>Array.isArray(s)&&s.length>10),a+b)}
+  const P={'less harsh, more sustain':'harsh,sustain','on the humbucker':'hb','brighter':'dull','make everything brighter':'dull','make it bright':'dull','too bright':'harsh','less bright':'harsh','not bright enough':'dull','less sustain':'','more sustain':'sustain','make it sing':'sustain','single coil':'tele','less aggressive':'lessgain','more aggressive':'moregain','too heavy':'lessgain','heavier':'moregain','too warm':'muddy','warmer':'thin','too thin':'thin','something is off':'','less volume':'','more volume':'louder','lead louder':'louder','too loud':'','humming':'noisy','it hums':'noisy','too much hiss':'noisy','less delay':'wet','more reverb':'dry','too much echo':'wet','too muddy':'muddy','too dark':'dull','clean it up':'lessgain','ready for the PA':'pa','lost in the mix':'lost','neck pickup':'tele'};
+  for(const[q,w]of Object.entries(P))assert.equal(X.goalsFrom(q).join(),w,q);
+  for(const[k,g]of Object.entries(X.GOALS))assert(X.goalsFrom(g.t).includes(k),'button words: '+g.t);
+  const wet=X.coach('wet',p,1,'less delay');assert(wet.notes.every(n=>!/Plate|Ganymede|Plateaux|Searchlights|Reverb/i.test(n.what)),JSON.stringify(wet.notes));console.log('wording ok')}
+ // the real pedal: channels dropped after 4 s, and a preset change it only claims to make
+ {const d=new X.MockDevice([...tones.map(X.presetFromTone)]);d.quirk={idle:900};const q=new X.Pedal(d,()=>{});await q.connect();await q.names(1);await q.active();await q.openEvents();await q.bypass(6,true);
+  const P=performance.now;let skew=0;performance.now=()=>P.call(performance)+skew;const quiet=async()=>{skew+=5000};await quiet();let t0=P.call(performance);await q.bypass(6,false);assert(P.call(performance)-t0<700,'write after silence took '+(P.call(performance)-t0));assert.equal(X.readPreset(await q.current()).blocks[5].on,false);
+  await quiet();let got=await q.poll();assert(got.some(e=>e.t==='sync'),'asks for a fresh look');d.turn(6,0,new Flt(.33));got=[];for(let i=0;i<30&&!got.length;i++){skew+=50;got.push(...await q.poll())}assert(got.some(e=>e.t==='param'),'live updates work again');
+  d.quirk={stick:2};assert.equal((await q.load(1,3)).slot,3);d.quirk={stick:9};await assert.rejects(()=>q.load(1,5),/did not switch/);d.quirk={};performance.now=P;console.log('bad-day pedal ok')}
+ {const part=X.pack(new Map());assert.deepEqual(X.scanNames(Uint8Array.from(part)),[])}
+ // a refused setting on a new effect is noted, not fatal
+ {await pd.recall(1,0);let p=X.readPreset(await pd.current());dev.quirk={refuse:a=>a.get(98)===3&&a.get(28)===1};const pl=X.planPedal(X.PEDALS[0],p);await X.applyState(pd,p,pl.t);assert.equal(pl.t.refused.length,1);dev.quirk={}}
+ // taps of an older tempo stop when a newer one starts
+ {const sent=[];X.Midi.out={state:'connected',send:(m,t)=>sent.push(t)};const a=X.Midi.tempo(200);await new Promise(r=>setTimeout(r,330));const b=X.Midi.tempo(240);assert.equal(await a,false);assert.equal(await b,true);assert(sent.length>=7&&sent.length<=9,'taps '+sent.length);X.Midi.out=null}
  // channel out of step -> recovers
  dev.wcur+=5;await pd.bypass(6,false);assert.equal(X.readPreset(await pd.current()).blocks[5].on,false);
  // pedal refuses a model -> clear failure

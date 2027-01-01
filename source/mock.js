@@ -1,6 +1,6 @@
 /* Practice pedal: answers like the real one so the program can be tried (and tested) without hardware. */
 class MockDevice{
-  constructor(presets){this.presets=presets;this.out=[];this.waiting=null;this.slot=0;this.productName='Practice pedal';this.seenRead=false;this.sent=[];this.load(0);this.wcur=0;this.ecur=0;this.failModel=null;this.ignored=0;
+  constructor(presets){this.presets=presets;this.out=[];this.waiting=null;this.slot=0;this.productName='Practice pedal';this.seenRead=false;this.sent=[];this.load(0);this.wcur=0;this.ecur=0;this.failModel=null;this.quirk={};this.heardAt={};this.ignored=0;
     this.configuration={interfaces:[{interfaceNumber:0,alternates:[{interfaceClass:255,endpoints:[{type:'bulk',direction:'out',endpointNumber:1},{type:'bulk',direction:'in',endpointNumber:1}]}]}]}}
   async open(){}async claimInterface(){}async clearHalt(){}async releaseInterface(){}async close(){this.closed=true}
   load(s){this.slot=s;this.ed=structuredCloneP(this.presets[s]||this.presets[0])}
@@ -15,7 +15,8 @@ class MockDevice{
     const body=mp(7,mp(36,'P34\0',35,38797312,37,'v2.50\0'),0,mp(21,0,22,e),5,mp(16,new Flt(p.tempo)),10,mp(6,p.snap,10,p.snaps.map(s=>mp(0,true,3,s.on.map(x=>[false,x]),4,s.name+'\0',5,new Flt(p.tempo),12,s.color||0))));
     return Uint8Array.from([...pack('l6-helix\0'),0xda,0,48,...new Array(48).fill(0),...pack(body)])}
   async transferOut(ep,f){
-    f=new Uint8Array(f);this.sent.push(f);const dst=u16(f,6),cmd=f[11],hello=f[3]===0x28;
+    f=new Uint8Array(f);this.sent.push(f);const dst=u16(f,6),cmd=f[11],hello=f[3]===0x28,Q=this.quirk;
+    if(Q.idle&&dst!==0x03ef){const now=performance.now(),h=this.heardAt;if(hello)h[dst]=now;else if(now-(h[dst]??-1e9)>Q.idle){this.dropped=(this.dropped||0)+1;return{status:'ok'}}h[dst]=now}
     if(dst===0x03ef){
       if(hello){if(this.seenRead){this.seenRead=false;this.ignored++;return{status:'ok'}}this.stage=0;this.ack('read');return{status:'ok'}}
       if(cmd===8&&f[9]>=6){const at=u32(f,12)-0x1000,c=this.buf.slice(at,at+496);if(!c.length){this.seenRead=true;this.ack('read');return{status:'ok'}}
@@ -43,14 +44,15 @@ class MockDevice{
     return{status:'ok'}}
   run(op,a){
     const p=this.ed,s=p.slots[a.get(98)-1],raw=a.get(98);
-    if(op===20){if(!this.presets[a.get(108)])return 255;this.load(a.get(108));this.event(8,mp(107,1,108,this.slot));return 1}
-    if(op===88){p.snap=a.get(92);p.slots.forEach((b,i)=>{if(b)b.on=p.snaps[p.snap].on[i+1]});this.event(42,mp(92,p.snap));return 0}
+    if(op===20){if(!this.presets[a.get(108)])return 255;if(this.quirk.stick>0){this.quirk.stick--;return 1}this.load(a.get(108));this.event(8,mp(107,1,108,this.slot));return 1}
+    if(op===88){if(this.quirk.discard){const s=this.presets[this.slot];p.snaps.forEach((x,i)=>x.on=[...s.snaps[i].on])}p.snap=a.get(92);p.slots.forEach((b,i)=>{if(b)b.on=p.snaps[p.snap].on[i+1]});this.event(42,mp(92,p.snap));return 0}
     if(op===98){p.snaps[a.get(92)].color=a.get(66);return 0}
     if(op===89){p.snaps[a.get(92)].name=txt(new Raw(TE.encode(txt(a.get(109)))));return 0}
     if(op===40){const id=a.get(100).get(25);if(id===this.failModel)return 255;const m=MODELS.get(id);p.slots[raw-1]={id,on:true,vals:m.params.map(q=>wire(q,q.def))};return 0}
     if(op===28){p.slots[raw-1]=null;return 0}
     if(op===78||op===56)return 0;
     if(op===41){if(!s)return 255;s.on=a.get(59);p.snaps[p.snap].on[raw]=s.on;return 0}
+    if(op===30&&this.quirk.refuse?.(a))return 255;
     if(op===30){if(raw===0){p.inv=p.inv||[false,new Flt(-48),new Flt(.5)];p.inv[a.get(28)]=a.get(119);return 0}if(!s)return 255;const m=MODELS.get(s.id),i=a.get(28)+(a.get(29)?0:m.main),v=a.get(119),o=s.vals[i];if(o===undefined||(o instanceof Flt)!==(v instanceof Flt)||typeof o!==typeof v)return 255;s.vals[i]=v;return 0}
     if(op===71){const c=structuredCloneP(p);c.name=txt(a.get(109));this.presets[a.get(108)]=c;this.slot=a.get(108);this.event(6,mp(107,1,108,this.slot,109,c.name+'\0'));return 0}
     return 255}

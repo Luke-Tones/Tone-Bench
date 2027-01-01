@@ -23,6 +23,12 @@ A browser-based editor and tone coach for the Line 6 POD Go. No install needed.
 2. Close POD Go Edit. On Windows, Line 6's POD Go driver must be installed.
 3. Press **Connect pedal** and choose the POD Go.
 
+## Good to know
+
+- Backups and safety copies keep effects, knobs and snapshots. They do not keep footswitch or expression pedal assignments, so export anything precious from POD Go Edit as well.
+- On the pedal, **Global Settings > Preferences > Snapshot Edits** must be on **Recall**, or changes to the other snapshots are thrown away as they are made.
+- If something goes wrong, **Save problem log** is at the bottom of the page under "About and troubleshooting".
+
 ## Files
 
 - `index.html`: the whole program

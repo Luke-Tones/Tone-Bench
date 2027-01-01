@@ -65,12 +65,13 @@ const openObj=(obj,args)=>frame('read',2,7,0x0c,0x1038,mp(102,1002,100,obj,101,a
 const framed=(f,sub)=>f.length>=24&&f[17]===0&&f[18]===sub&&f[19]===0&&f[16]<2;
 const bodyOf=f=>{try{const v=unpack(f,24).value;return v instanceof Map?v:null}catch{return null}};
 const isEvent=f=>f.length>16&&u16(f,4)===0x03f0&&f[11]===4;
+const QUIET=3500;
 class Timeout extends Error{}
 class Gone extends Error{}
 
 /* ---------- USB link ---------- */
 class Link{
-  constructor(dev){this.dev=dev;this.q=[];this.events=[];this.wait=null;this.alive=true}
+  constructor(dev){this.dev=dev;this.heard=0;this.q=[];this.events=[];this.wait=null;this.alive=true}
   async open(){
     const d=this.dev;await d.open();
     if(!d.configuration)await d.selectConfiguration(1);
@@ -85,11 +86,13 @@ class Link{
     this.loop();
   }
   async loop(){
+    let stalls=0;
     while(this.alive){
       let r;try{r=await this.dev.transferIn(this.hit.n,512)}catch(e){this.die(e);return}
-      if(r.status==='stall'){try{await this.dev.clearHalt('in',this.hit.n)}catch{}continue}
+      if(r.status==='stall'){if(++stalls>20){this.die(Error('USB kept stalling'));return}try{await this.dev.clearHalt('in',this.hit.n)}catch{}await sleep(20*stalls);continue}stalls=0;
       if(!r.data||!r.data.byteLength)continue;
       const f=new Uint8Array(r.data.buffer,r.data.byteOffset,r.data.byteLength).slice();
+      if(this.match(f,'event'))this.heard=performance.now();
       if(isEvent(f)){this.events.push(f);if(this.events.length>300)this.events.shift();continue}
       if(this.wait&&this.match(f,this.wait.ch)){const w=this.wait;this.wait=null;clearTimeout(w.t);w.ok(f)}
       else{this.q.push(f);if(this.q.length>64)this.q.shift()}
@@ -98,7 +101,7 @@ class Link{
   match(f,ch){return f.length>=8&&u16(f,4)===CH[ch][1]&&u16(f,6)===CH[ch][0]}
   die(e){if(!this.alive)return;this.alive=false;this.why=e;if(this.wait){clearTimeout(this.wait.t);this.wait.no(new Gone('The pedal was disconnected.'));this.wait=null}this.onGone&&this.onGone(e)}
   discard(ch){this.q=this.q.filter(f=>!this.match(f,ch))}
-  async send(f){if(!this.alive)throw new Gone('The pedal is not connected.');const r=await this.dev.transferOut(this.hit.o,f);if(r.status!=='ok')throw Error('USB write failed ('+r.status+')')}
+  async send(f){if(!this.alive)throw new Gone('The pedal is not connected.');let t;const r=await Promise.race([this.dev.transferOut(this.hit.o,f),new Promise((_,no)=>t=setTimeout(()=>no(new Timeout('The pedal stopped listening.')),3000))]).finally(()=>clearTimeout(t));if(r.status!=='ok'){if(r.status==='stall')try{await this.dev.clearHalt('out',this.hit.o)}catch{}throw Error('USB write failed ('+r.status+')')}}
   recv(ch,ms){
     const i=this.q.findIndex(f=>this.match(f,ch));if(i>=0)return Promise.resolve(this.q.splice(i,1)[0]);
     if(!this.alive)return Promise.reject(new Gone('The pedal is not connected.'));
@@ -153,7 +156,7 @@ class Pedal{
   }))}
   async names(setlist){return this.excl(()=>this.retryRead(async()=>{
     const f=hex('1d0000180110ef030007000c38100000 010002000d0000008366cd03ea6401 65826b0065020000 00');f[34]=setlist;
-    let list=[];await this.stream(f,b=>(list=scanNames(b)).length>=128);if(!list.length)throw Error('no preset names found');return list;
+    let list=[];await this.stream(f,b=>(list=scanNames(b)).length>=128);if(list.length!==128)throw Error('only '+list.length+' of 128 preset names arrived');return list;
   }))}
   async active(){const m=await this.object(23,mp(107,0,101,2));return{setlist:m.get(107),slot:m.get(108),name:txt(m.get(109))}}
   async current(){return (await this.object(22,mp(107,0,101,2))).b}
@@ -169,6 +172,7 @@ class Pedal{
     throw err;
   }
   async once(op,args,cmd){
+    if(this.w&&performance.now()-this.w.ka>QUIET-1000)this.w=null;
     if(!this.w)await this.writeHs();
     const w=this.w,tx=++this.tx;
     await this.link.send(frame('write',6,w.seq,cmd,w.cur,mp(102,tx,100,op,101,args)));w.seq=(w.seq+1)&255;w.ka=performance.now()+1000;
@@ -192,7 +196,9 @@ class Pedal{
     }
     throw Error(why);
   })}
-  recall(setlist,slot){return this.cmd(20,mp(107,setlist,108,slot),{ok:[0,1]})}
+  recall(setlist,slot){this.loadedAt=performance.now();return this.cmd(20,mp(107,setlist,108,slot),{ok:[0,1]})}
+  /** Load a preset and make sure the pedal really moved: now and then it says yes and stays where it was. */
+  async load(setlist,slot,then){for(let a=0;a<3;a++){await this.recall(setlist,slot);await sleep(a?400:120);if(then)await then();const s=await this.active();this.loadedAt=performance.now();if(s.slot===slot&&s.setlist===setlist)return s;this.log('asked for slot '+slot+', pedal stayed on '+s.slot)}throw Error('The pedal did not switch presets. Try again.')}
   snapshot(i){return this.cmd(88,mp(92,i))}
   snapName(i,n){return this.cmd(89,mp(92,i,109,n.slice(0,10)+'\0'))}
   snapColor(i,c){return this.cmd(98,mp(92,i,66,c))}
@@ -203,14 +209,19 @@ class Pedal{
   async remove(raw){await this.cmd(28,mp(98,raw));await this.cmd(78,mp(98,raw))}
   footswitch(raw,fs){return this.cmd(56,mp(98,raw,102,fs),{tries:1})}
   save(slot,name){return this.cmd(71,mp(107,1,108,slot,109,name+'\0'))}
-  async openEvents(){return this.excl(async()=>{for(let a=0;a<4;a++){try{this.link.discard('event');for(const p of ES)await this.link.ask(p,'event',a?1500:400);this.e={seq:4,cur:0x1009,ka:0};return true}catch(e){if(!(e instanceof Timeout))throw e;await sleep(300)}}return false})}
+  openEvents(){return this.excl(()=>this.openE(4))}
+  async openE(tries){for(let a=0;a<tries;a++){try{this.link.discard('event');this.link.events.length=0;for(const p of ES)await this.link.ask(p,'event',a?1500:400);this.link.heard=performance.now();this.e={seq:4,cur:0x1009,ka:0,wait:this.e?.wait||6000};return true}catch(e){if(!(e instanceof Timeout))throw e;await sleep(300)}}return false}
   poll(){return this.excl(async()=>{
     const out=[],L=this.link,now=performance.now();
+    if(this.w&&now-this.w.ka>QUIET-1000)this.w=null;
     if(this.w&&now>=this.w.ka){this.w.ka=now+1000;await L.send(small('write',this.w.seq,0x10,this.w.cur));this.w.seq=(this.w.seq+1)&255}
     if(!this.e)return out;
+    // The pedal drops this channel after about 4 s of silence. Open it again and ask for a fresh look.
+    const gap=this.e.ka&&now-this.e.ka>QUIET-200,deaf=now-L.heard>this.e.wait;
+    if(gap||deaf){const e=this.e;if(deaf)e.wait=Math.min(60000,e.wait*2);this.log('live updates reopened');if(!await this.openE(2)){L.heard=now;e.ka=now;this.e=e}out.push({t:'sync'})}
     if(now>=this.e.ka){this.e.ka=now+200;await L.send(small('event',this.e.seq,0x10,this.e.cur));this.e.seq=(this.e.seq+1)&255}
     await sleep(8);
-    while(L.events.length){const f=L.events.shift();this.e.cur+=8+u16(f,20);await L.send(small('event',this.e.seq,8,this.e.cur));this.e.seq=(this.e.seq+1)&255;const b=bodyOf(f);if(b)out.push(readEvent(b));if(!L.events.length)await sleep(5)}
+    while(L.events.length){const f=L.events.shift();this.e.cur+=8+u16(f,20);await L.send(small('event',this.e.seq,8,this.e.cur));this.e.seq=(this.e.seq+1)&255;this.e.wait=6000;const b=bodyOf(f);if(b)out.push(readEvent(b));if(!L.events.length)await sleep(5)}
     L.discard('event');if(L.q.length>40)L.discard('write');
     return out.filter(Boolean);
   })}
@@ -226,7 +237,7 @@ function readEvent(b){
   if(op===22&&d.get(118)===16)return{t:'tempo',v:num(d.get(119))};
   return null;
 }
-function scanNames(b){const out=[];for(let i=5;i<b.length-4;i++)if(b[i]===0xcd&&b[i+1]===0&&b[i+2]===0x6d&&b[i-5]===0x81&&b[i-4]===0xcd){try{const r=unpack(b,i+3);if(r.value instanceof Raw)out.push(txt(r.value))}catch{}}return out}
+function scanNames(b){const out=[];for(let i=5;i<b.length-4;i++)if(b[i]===0xcd&&b[i+1]===0&&b[i+2]===0x6d&&b[i-5]===0x81&&b[i-4]===0xcd){try{const r=unpack(b,i+3);out.push(r.value instanceof Raw?txt(r.value):'')}catch{}}return out}
 
 /* ---------- Preset decoding ---------- */
 function readPreset(blob){

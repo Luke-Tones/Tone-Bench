@@ -2,11 +2,13 @@
 const INPUT={name:'Input',params:[{key:'Noise Gate',min:false,max:true,vt:2},{key:'Threshold',min:-96,max:0,vt:1,ctl:{s:1,f:[[-1e9,1e9,'%.0f dB',1]]}},{key:'Decay',min:0,max:1,vt:1,ctl:{s:10,f:[[-1e9,1e9,'%.1f',1]]}}]};
 const snapState=pr=>({snap:pr.snap,snaps:pr.snaps.map(s=>[...s.on]),inVals:pr.inVals&&[...pr.inVals],blocks:pr.blocks.map(b=>({...b,vals:b.vals&&[...b.vals]}))});
 const modelOf=b=>b&&!b.empty?MODELS.get(b.id):null;
+/** The same preset as if it were already in state t. */
+const withState=(pr,t)=>({...pr,...t,snaps:pr.snaps.map((s,i)=>({...s,on:t.snaps?.[i]||s.on}))});
 class Draft{
-  constructor(pr,str=1){this.t=snapState(pr);this.str=str;this.notes=[];
+  constructor(pr,str=1,only=null){this.t=snapState(pr);this.str=str;this.notes=[];this.only=only;
     const all=this.t.blocks.filter(b=>modelOf(b)),by=f=>all.filter(b=>f(modelOf(b)));
     this.amp=by(m=>m.group==='Amp')[0];this.cab=by(m=>m.group==='Cab')[0];this.eq=by(m=>m.group==='Preset EQ')[0];
-    this.drives=by(m=>m.cat==='Dist');this.comps=by(m=>m.cat==='Dyn'&&!/Swell|Gate/i.test(m.name));this.delays=by(m=>m.cat==='Delay');this.revs=by(m=>m.cat==='Reverb');
+    this.drives=by(m=>m.cat==='Dist');this.comps=by(m=>m.cat==='Dyn'&&!/Swell|Gate/i.test(m.name));this.delays=only==='Reverb'?[]:by(m=>m.cat==='Delay');this.revs=only==='Delay'?[]:by(m=>m.cat==='Reverb');
     this.free=this.t.blocks.filter(b=>b.empty)}
   ix(b,...keys){const m=modelOf(b);if(!m)return-1;for(const k of keys){const i=m.params.findIndex(p=>p.key===k);if(i>=0&&i<b.vals.length)return i}return-1}
   get(b,...k){const i=this.ix(b,...k);return i<0?undefined:num(b.vals[i])}
@@ -22,24 +24,27 @@ class Draft{
 }
 const DRV=['Drive','Ch1Drive','BrtDrive','DriveBright','Drive 1','Gain'],MIX=['Mix'];
 const GOALS={
-  harsh:{t:'Too harsh',re:/harsh|brittle|ice ?pick|piercing|bright|shrill|too much treble|less treble|fizz|scratchy/i,f(d){const h=d.get(d.cab,'HighCut');if(h>5200)d.set(d.cab,'HighCut',Math.max(4800,Math.min(h,9500)*(1-.2*d.str)),'Real guitar speakers carry very little up there');d.add(d.amp,'Presence',-.1);d.add(d.amp,'Treble',-.07);for(const b of d.liveDrives)d.add(b,['Tone','Treble'],-.07)}},
-  dull:{t:'Too dark',re:/dull|dark|muffled|blanket|brighter|more (treble|sparkle|clarity|bite|chime)|sparkl/i,f(d){const h=d.get(d.cab,'HighCut');if(h<9500)d.set(d.cab,'HighCut',Math.min(10000,h*(1+.25*d.str)));d.add(d.amp,'Treble',.08);d.add(d.amp,'Presence',.08);for(const b of d.liveDrives)d.add(b,['Tone','Treble'],.07)}},
-  muddy:{t:'Muddy',re:/mud|boom|flub|woof|too much bass|less bass|tight/i,f(d){const l=d.get(d.cab,'LowCut');if(l<125)d.set(d.cab,'LowCut',Math.max(l+25*d.str,95),'Leaves room for the bass and kick');d.add(d.amp,'Bass',-.1);for(const b of d.liveDrives)d.add(b,'Bass',-.08);for(const r of d.revs)if(d.get(r,'LowCut')<220)d.set(r,'LowCut',Math.min(280,d.get(r,'LowCut')+90*d.str),'Stops low notes piling up in the reverb')}},
-  thin:{t:'Too thin',re:/thin|weak|tinny|fuller|fatter|thicker|more (body|bass)|warm/i,f(d){const l=d.get(d.cab,'LowCut');if(l>75)d.set(d.cab,'LowCut',Math.max(70,l-22*d.str));d.add(d.amp,'Bass',.08);d.add(d.amp,'Mid',.08);d.add(d.amp,'Treble',-.04)}},
+  harsh:{t:'Too harsh',re:/harsh|brittle|ice ?pick|piercing|(too|so|very|less|bit) bright\b|^bright$|shrill|too much treble|less treble|fizz|scratchy/i,f(d){const h=d.get(d.cab,'HighCut');if(h>5200)d.set(d.cab,'HighCut',Math.max(4800,Math.min(h,9500)*(1-.2*d.str)),'Real guitar speakers carry very little up there');d.add(d.amp,'Presence',-.1);d.add(d.amp,'Treble',-.07);for(const b of d.liveDrives)d.add(b,['Tone','Treble'],-.07)}},
+  dull:{t:'Too dark',re:/dull|dark|muffled|blanket|brighter|more bright|(make|sound) (it |this )?bright|not bright enough|more (treble|sparkle|clarity|bite|chime)|sparkl/i,f(d){const h=d.get(d.cab,'HighCut');if(h<9500)d.set(d.cab,'HighCut',Math.min(10000,h*(1+.25*d.str)));d.add(d.amp,'Treble',.08);d.add(d.amp,'Presence',.08);for(const b of d.liveDrives)d.add(b,['Tone','Treble'],.07)}},
+  muddy:{t:'Muddy',re:/mud|boom|flub|woof|too much bass|less bass|\btight|(too|less) (warm|thick|fat|full)\b/i,f(d){const l=d.get(d.cab,'LowCut');if(l<125)d.set(d.cab,'LowCut',Math.max(l+25*d.str,95),'Leaves room for the bass and kick');d.add(d.amp,'Bass',-.1);for(const b of d.liveDrives)d.add(b,'Bass',-.08);for(const r of d.revs)if(d.get(r,'LowCut')<220)d.set(r,'LowCut',Math.min(280,d.get(r,'LowCut')+90*d.str),'Stops low notes piling up in the reverb')}},
+  thin:{t:'Too thin',re:/\bthin|\bweak|tinny|fuller|fatter|thicker|more (body|bass|warmth)|warm/i,no:/(too|less) (warm|thick|fat|full)\b/i,f(d){const l=d.get(d.cab,'LowCut');if(l>75)d.set(d.cab,'LowCut',Math.max(70,l-22*d.str));d.add(d.amp,'Bass',.08);d.add(d.amp,'Mid',.08);d.add(d.amp,'Treble',-.04)}},
   lost:{t:'Lost in the mix',re:/lost|cut through|can.?t hear|buried|more mid|presence in the mix|stand out/i,f(d){if(!d.add(d.amp,'Mid',.13,'Mids are where a guitar is heard in a band'))d.add(d.amp,'Treble',.06);d.add(d.amp,'Bass',-.06);const l=d.get(d.cab,'LowCut');if(l<100)d.set(d.cab,'LowCut',105);for(const r of d.revs)d.mul(r,MIX,.75,'Less wash, more note');for(const b of d.liveDrives)d.mul(b,DRV,.88,'Less gain keeps the attack clear')}},
-  sustain:{t:'More sustain',re:/sustain|sing|longer notes|sings/i,f(d){const c=d.comps[0];if(c){d.on(c,true);if(d.ix(c,'Threshold')>=0)d.add(c,'Threshold',-5);else d.add(c,['PeakReduction','Sensitivity','Compression','Sustain','Sens'],.1)}else d.put(d.slot(true),'HD2_CompressorDeluxeCompMono',{Threshold:-34,Level:4},'Holds notes up as they fade');const b=d.liveDrives[0]||d.drives[0];if(b){d.on(b,true);d.add(b,DRV,.08)}else d.add(d.amp,DRV,.07)}},
-  lessgain:{t:'Too much gain',re:/too (much )?(gain|distort|drive|dirty)|less (gain|drive|distortion)|cleaner|clean up/i,f(d){for(const b of d.liveDrives)d.mul(b,DRV,.68);d.mul(d.amp,DRV,.82);d.add(d.amp,'ChVol',.05,'Makes up the volume the gain was adding')}},
-  moregain:{t:'More drive',re:/more (gain|drive|distortion|dirt|crunch)|dirtier|heavier|aggressive/i,f(d){const b=d.liveDrives[0]||d.drives[0];if(b){d.on(b,true);d.add(b,DRV,.13)}else if(d.slot(true))d.put(d.slot(true),'HD2_DistMinotaurMono',{Gain:.38,Level:.62},'Pushes the amp without burying it');d.add(d.amp,DRV,.07)}},
-  wet:{t:'Too much effect',re:/wash|too (wet|much (reverb|delay|effect))|less (reverb|delay)|drier|clearer/i,f(d){for(const b of[...d.revs,...d.delays].filter(b=>b.on))d.mul(b,MIX,.62);for(const r of d.revs.filter(b=>b.on))d.mul(r,'Decay',.82);for(const r of d.delays.filter(b=>b.on))d.mul(r,'Feedback',.8)}},
-  dry:{t:'More space',re:/dry|more (space|reverb|delay|ambien|ambient)|bigger|atmosph|wider|spacious/i,f(d){const r=d.revs[0],y=d.delays[0];if(r){d.on(r,true);d.add(r,MIX,.1);d.mul(r,'Decay',1.18)}else d.put(d.slot(false),'HD2_ReverbPlateStereo',{Decay:.5,Mix:.25,'@trails':true});if(y){d.on(y,true);d.add(y,MIX,.07)}else d.put(d.slot(false),'HD2_DelaySimpleDelayStereo',{Mix:.24,Feedback:.32,SyncSelect1:8,TempoSync1:true,'@trails':true})}},
-  louder:{t:'Lead not loud enough',re:/louder|volume|boost|solo.*(loud|up)|not loud/i,f(d){const e=d.eq;if(e&&d.ix(e,'Level')>=0){const was=e.on;d.on(e,true,'Works as a clean volume boost');if(was||d.get(e,'Level')<1)d.add(e,'Level',2);if(!was&&d.get(e,'Level')<2)d.set(e,'Level',2.5);if(d.get(e,'MidGain')<1.5)d.set(e,'MidGain',2)}else d.add(d.cab,'Level',2)}},
-  noisy:{t:'Noisy or hissy',re:/nois|hiss|hum|buzz/i,f(d){const v=d.t.inVals;if(v){const was=v[0],th=num(v[1]);if(!was){v[0]=true;d.notes.push({what:'Noise Gate',from:'Off',to:'On'})}const n=was?Math.min(-36,th+4*d.str):-54;if(n!==th){v[1]=new Flt(n);d.notes.push({what:'Gate Threshold',from:th.toFixed(0)+' dB',to:n.toFixed(0)+' dB',why:'If notes cut off early, bring this back down'})}}for(const c of d.comps.filter(b=>b.on))if(d.ix(c,'Threshold')>=0)d.add(c,'Threshold',3,'A compressor lifts hiss')}},
-  tele:{t:'On the ML neck',re:/neck|single.?coil/i,f(d){const b=d.liveDrives[0];if(b)d.add(b,DRV,.07);else d.add(d.amp,DRV,.05);d.add(d.amp,'Bass',-.06,'Neck pickups are fuller');d.add(d.amp,'Treble',.05)}},
+  sustain:{t:'More sustain',re:/sustain|\bsing(s|ing)?\b|longer notes|ring (out )?longer/i,no:/(less|too much|no) sustain/i,f(d){const c=d.comps[0];if(c){d.on(c,true);if(d.ix(c,'Threshold')>=0)d.add(c,'Threshold',-5);else d.add(c,['PeakReduction','Sensitivity','Compression','Sustain','Sens'],.1)}else d.put(d.slot(true),'HD2_CompressorDeluxeCompMono',{Threshold:-34,Level:4},'Holds notes up as they fade');const b=d.liveDrives[0]||d.drives[0];if(b){d.on(b,true);d.add(b,DRV,.08)}else d.add(d.amp,DRV,.07)}},
+  lessgain:{t:'Too much gain',re:/too (much )?(gain|distort\w*|drive|dirt|dirty|heavy|aggressive)|less (gain|drive|distort\w*|dirt|dirty|heavy|aggressive|crunch\w*)|cleaner|clean (it )?up/i,f(d){for(const b of d.liveDrives)d.mul(b,DRV,.68);d.mul(d.amp,DRV,.82);d.add(d.amp,'ChVol',.05,'Makes up the volume the gain was adding')}},
+  moregain:{t:'More drive',re:/more (gain|drive|distortion|dirt|crunch|aggressive)|dirtier|heavier|aggressive/i,no:/(too|less) (heavy|aggressive)/i,f(d){const b=d.liveDrives[0]||d.drives[0];if(b){d.on(b,true);d.add(b,DRV,.13)}else if(d.slot(true))d.put(d.slot(true),'HD2_DistMinotaurMono',{Gain:.38,Level:.62},'Pushes the amp without burying it');d.add(d.amp,DRV,.07)}},
+  wet:{t:'Too much effect',re:/wash|too (wet|much (reverb|delay|echo|effect))|less (reverb|delay|echo)|drier|clearer/i,f(d){for(const b of[...d.revs,...d.delays].filter(b=>b.on))d.mul(b,MIX,.62);for(const r of d.revs.filter(b=>b.on))d.mul(r,'Decay',.82);for(const r of d.delays.filter(b=>b.on))d.mul(r,'Feedback',.8)}},
+  dry:{t:'More space',re:/dry|more (space|reverb|delay|echo|ambien|ambient)|bigger|atmosph|wider|spacious/i,f(d){const r=d.revs[0],y=d.delays[0];if(r){d.on(r,true);d.add(r,MIX,.1);d.mul(r,'Decay',1.18)}else if(d.only!=='Delay')d.put(d.slot(false),'HD2_ReverbPlateStereo',{Decay:.5,Mix:.25,'@trails':true});if(y){d.on(y,true);d.add(y,MIX,.07)}else if(d.only!=='Reverb')d.put(d.slot(false),'HD2_DelaySimpleDelayStereo',{Mix:.24,Feedback:.32,SyncSelect1:8,TempoSync1:true,'@trails':true})}},
+  louder:{t:'Lead not loud enough',re:/louder|volume up|(more|need|add) (volume|boost)|boost (it|this|the|my)|solo.*(loud|up)|not loud|too quiet/i,no:/(less|too much|lower) (volume|boost)|too loud/i,f(d){const e=d.eq;if(e&&d.ix(e,'Level')>=0){const was=e.on;d.on(e,true,'Works as a clean volume boost');if(was||d.get(e,'Level')<1)d.add(e,'Level',2);if(!was&&d.get(e,'Level')<2)d.set(e,'Level',2.5);if(d.get(e,'MidGain')<1.5)d.set(e,'MidGain',2)}else d.add(d.cab,'Level',2)}},
+  noisy:{t:'Noisy or hissy',re:/\bnois|\bhiss|\bhum(s|ming)?\b|\bbuzz/i,f(d){const v=d.t.inVals;if(v){const was=v[0],th=num(v[1]);if(!was){v[0]=true;d.notes.push({what:'Noise Gate',from:'Off',to:'On'})}const n=was?Math.min(-36,th+4*d.str):-54;if(n!==th){v[1]=new Flt(n);d.notes.push({what:'Gate Threshold',from:th.toFixed(0)+' dB',to:n.toFixed(0)+' dB',why:'If notes cut off early, bring this back down'})}}for(const c of d.comps.filter(b=>b.on))if(d.ix(c,'Threshold')>=0)d.add(c,'Threshold',3,'A compressor lifts hiss')}},
+  tele:{t:'On the ML neck',re:/\bneck\b|single.?coil/i,f(d){const b=d.liveDrives[0];if(b)d.add(b,DRV,.07);else d.add(d.amp,DRV,.05);d.add(d.amp,'Bass',-.06,'Neck pickups are fuller');d.add(d.amp,'Treble',.05)}},
   hb:{t:'On the humbucker',re:/bridge|humbucker/i,f(d){const b=d.liveDrives[0];if(b)d.add(b,DRV,-.07,'Hotter pickup, so less gain needed');else d.add(d.amp,DRV,-.05);d.add(d.amp,'Bass',.04);d.add(d.amp,'Treble',-.05)}},
   pa:{t:'Get it ready for the PA',re:/\bpa\b|live|stage|church|front of house|foh/i,f(d){const h=d.get(d.cab,'HighCut'),l=d.get(d.cab,'LowCut');if(h>7800)d.set(d.cab,'HighCut',7500,'PA horns exaggerate the top end');if(l<95)d.set(d.cab,'LowCut',100,'Loud speakers exaggerate the lows');for(const r of d.revs.filter(b=>b.on))d.mul(r,MIX,.85,'The room adds its own reverb');for(const b of[...d.revs,...d.delays])d.set(b,'@trails',true,'Echoes ring out when you switch')}},
 };
-function coach(goal,pr,str){const d=new Draft(pr,str);GOALS[goal].f(d);return d}
-function goalsFrom(text){return Object.entries(GOALS).filter(([,g])=>g.re.test(text)).map(([k])=>k)}
+/** text: the player's own words, so "less delay" leaves the reverb alone. */
+function coach(goal,pr,str,text=''){const de=/\b(delay|echo)/i.test(text),re=/\b(reverb|verb)/i.test(text),d=new Draft(pr,str,['wet','dry'].includes(goal)&&de!==re?(de?'Delay':'Reverb'):null);GOALS[goal].f(d);return d}
+/** Several goals in a row, each building on the one before. */
+function coachAll(goals,pr,str,text){const notes=[];let p=pr,d=null;for(const g of goals){d=coach(g,p,str,text);notes.push(...d.notes);p=withState(pr,d.t)}d.notes=notes;return d}
+function goalsFrom(text){return Object.entries(GOALS).filter(([,g])=>g.re.test(text)&&!g.no?.test(text)).map(([k])=>k)}
 /** Look over a preset the way a sound engineer would. Each finding carries its own fix. */
 function inspect(pr){
   const out=[],D=()=>new Draft(pr),d=D(),add=(level,title,text,fix,label='Fix it')=>out.push({level,title,text,fix,label});
@@ -77,12 +82,12 @@ function fitTone(t,pickup,out){
 /** Make the pedal match a saved state, sending only what differs. */
 async function applyState(pd,pr,t){
   if(t.snap!==pr.snap){await pd.snapshot(t.snap);await sleep(80);Object.assign(pr,readPreset(await pd.current()))}
-  let struct=false;
+  let struct=false;const refused=t.refused=[];
   if(t.inVals&&pr.inVals)for(let i=0;i<t.inVals.length;i++)if(num(t.inVals[i])!==num(pr.inVals[i])){await pd.param(0,i,t.inVals[i]);pr.inVals[i]=t.inVals[i]}
   for(const n of t.blocks)if(n.empty){const c=pr.blocks.find(b=>b.raw===n.raw);if(c&&!c.empty){await pd.remove(n.raw);struct=true;c.empty=true}}
   for(const n of t.blocks){if(n.empty)continue;const c=pr.blocks.find(b=>b.raw===n.raw);let fresh=false;
     if(c.empty||c.id!==n.id){await pd.model(n.raw,n.id);await sleep(60);fresh=struct=true}
-    for(let i=0;i<n.vals.length;i++)if(fresh||num(c.vals[i])!==num(n.vals[i])){const x=i>=n.main;await pd.param(n.raw,x?i-n.main:i,n.vals[i],x)}
+    for(let i=0;i<n.vals.length;i++)if(fresh||num(c.vals[i])!==num(n.vals[i])){const x=i>=n.main;try{await pd.param(n.raw,x?i-n.main:i,n.vals[i],x)}catch(e){if(!fresh||e instanceof Gone)throw e;refused.push((modelOf(n)?.name||'Effect')+' '+pretty(modelOf(n)?.params[i]?.key||'setting'))}}
     if(fresh||c.on!==n.on)await pd.bypass(n.raw,n.on);
     Object.assign(c,{...n,vals:[...n.vals]});const s=pr.snaps[pr.snap];if(s)s.on[n.raw]=n.on}
   if(t.snaps){ // on and off in the other snapshots
@@ -96,7 +101,7 @@ async function applyState(pd,pr,t){
 function toPgp(pr,name,tpl){
   const d=JSON.parse(JSON.stringify(tpl)),t=d.data.tone;d.data.meta.name=name.slice(0,16);t.global['@tempo']=pr.tempo;t.controller={dsp0:{}};t.footswitch={dsp0:{}};
   pr.blocks.forEach((b,i)=>{const m=modelOf(b),k='block'+i;if(!m||b.looper){t.dsp0[k]={'@position':i};return}
-    const o={'@model':m.sym,'@position':i,'@enabled':b.on,'@no_snapshot_bypass':false,'@type':'@trails'in Object.fromEntries(m.params.map(p=>[p.key,1]))?5:m.cat==='Amp'?1:0};m.params.forEach((p,j)=>{if(j<b.vals.length)o[p.key]=num(b.vals[j])});t.dsp0[k]=o;
+    const o={'@model':m.sym,'@position':i,'@enabled':b.on,'@no_snapshot_bypass':false,'@type':'@trails'in Object.fromEntries(m.params.map(p=>[p.key,1]))?5:m.cat==='Amp'?1:m.sub==='Legacy Cab'?2:0};m.params.forEach((p,j)=>{if(j<b.vals.length)o[p.key]=num(b.vals[j])});t.dsp0[k]=o;
     if(['Vol','Wah'].includes(m.cat))t.controller.dsp0[k]={Pedal:{'@min':0,'@controller':m.cat==='Wah'?1:2,'@max':1}}});
   if(pr.inVals)Object.assign(t.dsp0.input,{'@input':pr.input,noiseGate:!!pr.inVals[0],threshold:num(pr.inVals[1]),decay:num(pr.inVals[2])});
   pr.snaps.forEach((s,i)=>{const o=t['snapshot'+i];o['@name']=s.name;o['@ledcolor']=s.color||0;o['@tempo']=pr.tempo;o.blocks={dsp0:Object.fromEntries(pr.blocks.map((_,j)=>['block'+j,s.on[j+1]??true]))};o.controllers={dsp0:{}}});return d;
@@ -119,5 +124,6 @@ function hear(r,ref){const t=ref||TYPICAL,d=r.bands.map((x,i)=>x-t[i]),k=ref?4:7
 /* ---------- MIDI extras: tempo and tuner ---------- */
 const Midi={out:null,async get(){if(this.out?.state==='connected')return this.out;if(!navigator.requestMIDIAccess)throw Error('This browser has no MIDI support. Use Chrome or Edge.');let a;try{a=await navigator.requestMIDIAccess()}catch{throw Error('MIDI was not allowed. Tap the tempo on the pedal instead, or allow MIDI for this page.')}
     this.out=[...a.outputs.values()].find(o=>/pod ?go/i.test(o.name));if(!this.out)throw Error('The POD Go’s MIDI connection was not found. Tap the tempo on the pedal instead.');return this.out},
-  async tempo(bpm){const o=await this.get(),t=performance.now()+60,g=60000/bpm;for(let i=0;i<6;i++)o.send([0xb0,64,127],t+i*g);return 5*g+100},
+  /** Tap the tempo in. A newer tempo cancels an older one, so two songs in a row never mix their taps. */
+  async tempo(bpm){const o=await this.get(),run=this.run={},t=performance.now()+60,g=60000/bpm;for(let i=0;i<6;i++){const at=t+i*g;await sleep(Math.max(0,at-40-performance.now()));if(this.run!==run)return false;o.send([0xb0,64,127],at)}await sleep(140);return this.run===run},
   async tuner(){(await this.get()).send([0xb0,68,127])}};
