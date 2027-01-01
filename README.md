@@ -11,6 +11,7 @@ A browser-based editor and tone coach for the Line 6 POD Go. No install needed.
 - Live control of presets, amps, effects, snapshots and the noise gate
 - 19 ready-made tones
 - Tone coach: say "less harsh, more sustain" and it makes the changes
+- Voice control: press Talk and say "turn on the delay" or "go to lead". Chrome's speech service may process the audio online
 - Undo and before/after compare
 - Song list, one-press set building and a large-button Stage view
 - Note Fixer, an experiment that moves wrong notes into key (also at `note-fixer.html`)
