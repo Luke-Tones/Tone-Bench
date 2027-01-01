@@ -1,1 +1,34 @@
-# Tone-Bench
+# Tone Bench
+
+A browser-based editor and tone coach for the Line 6 POD Go. No install needed.
+
+**Open it:** https://luke-tones.github.io/tone-bench/ in Chrome or Edge on a computer, or Chrome on Android.
+
+> **Not yet tested on a real POD Go.** It has only run against a simulated pedal. Press **Back up** before changing anything.
+
+## What it does
+
+- Live control of presets, amps, effects, snapshots and the noise gate
+- 19 ready-made tones
+- Tone coach: say "less harsh, more sustain" and it makes the changes
+- Undo and before/after compare
+- Song list, one-press set building and a large-button Stage view
+- Note Fixer, an experiment that moves wrong notes into key (also at `note-fixer.html`)
+
+## Connecting
+
+1. Connect the POD Go by USB and switch it on. On a phone, use a USB-C adapter.
+2. Close POD Go Edit. On Windows, Line 6's POD Go driver must be installed.
+3. Press **Connect pedal** and choose the POD Go.
+
+## Files
+
+- `index.html`: the whole program
+- `presets/`: every tone as a `.pgp` file for POD Go Edit (firmware 2.50)
+- `source/`: source code. `python3 source/build.py` rebuilds `index.html`; `cd source && node test.js` runs the tests
+
+## Credits
+
+USB notes and model data come from [openpodgo](https://github.com/agarat/openpodgo) and [open-podgoedit](https://github.com/Ultchad/open-podgoedit). Preset format work is from [pod-go-presets](https://github.com/fargraph/pod-go-presets). All are MIT licensed; see `licenses/`.
+
+Independent project, not made or supported by Line 6.

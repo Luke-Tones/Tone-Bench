@@ -1,0 +1,42 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const src=fs.readFileSync('core.js','utf8')+fs.readFileSync('mock.js','utf8')+fs.readFileSync('coach.js','utf8')+`
+;globalThis.X={loadCatalog,MODELS,BYSYM,toneFromPgp,toneFromPreset,readPreset,applyTone,checkTone,planTone,Pedal,MockDevice,blankPreset,presetFromTone,frame,mp,Flt,pack,unpack,show,wire,HS,WS,ES,OPEN_PRESETS,openObj,readEvent,GOALS,coach,inspect,goalsFrom,applyState,snapState,toPgp,fitTone,num};`;
+vm.runInThisContext(src);const X=globalThis.X;X.loadCatalog(JSON.parse(fs.readFileSync('catalog.json')));
+const h=b=>Buffer.from(b).toString('hex'),{mp,Flt}=X;
+(async()=>{
+ // recorded frames from the published protocol notes
+ assert.equal(h(X.frame('write',6,5,4,0x105b,mp(102,2001,100,30,101,mp(98,6,29,true,26,0,28,0,119,new Flt(.9))))),'27000018 8010ed03 00050004 5b100000 01000600 17000000 8366cd07d1641e65856206 1dc31a001c0077ca3f66666600'.replace(/ /g,''));
+ assert.equal(h(X.frame('write',6,0x3e,4,0x1fe8,mp(102,1016,100,71,101,mp(107,1,108,36,109,'New Preset\0')))),'2a0000188010ed03003e0004e81f0000010006001a0000008366cd03f8644765836b016c246dab4e6577205072657365740000 00'.replace(/ /g,''));
+ assert.equal(h(X.frame('write',6,0x77,4,0x458b,mp(102,0x456,100,77,101,new Map()))),'190000188010ed03007700048b45000001000600090000008366cd0456644d6580000000');
+ assert.deepEqual(X.HS.map(x=>x.length),[20,28,16,36,16]);assert.deepEqual(X.WS.map(x=>x.length),[20,28,16,36]);assert.deepEqual(X.ES.map(x=>x.length),[20,28,16]);assert.equal(X.OPEN_PRESETS.length,36);
+ console.log('recorded frames match');
+ const tones=fs.readdirSync('../presets').map(f=>X.toneFromPgp(JSON.parse(fs.readFileSync('../presets/'+f))));
+ const pres=[X.blankPreset(),X.presetFromTone(tones[0])];const dev=new X.MockDevice(pres);
+ const logs=[];const pd=new X.Pedal(dev,m=>logs.push(m));await pd.connect();
+ const names=await pd.names(1);assert.equal(names.length,128);assert.equal(names[1],tones[0].name);
+ assert.equal((await pd.names(0))[127],'Factory 128');
+ const act=await pd.active();assert.equal(act.name,'New Preset');
+ await pd.openEvents();
+ for(const t of tones){
+  const pr=X.readPreset(await pd.current());const t0=Date.now();const r=await X.applyTone(pd,t,pr);assert.deepEqual(r.notes,[]);
+  const after=X.readPreset(await pd.current());assert.deepEqual(X.checkTone(t,r.plan,after),[]);assert.equal(new Set(after.snaps.map(s=>s.color)).size,4);assert.deepEqual(after.snaps.map(s=>s.name),t.snaps.map(s=>s.name.slice(0,10)));
+  console.log('applied + verified',t.name,Date.now()-t0,'ms');
+ }
+ // every coach goal, on every tone, at every size: pedal accepts it, and undo restores it exactly
+ let cn=0,empty=[];for(const t of tones){await pd.recall(1,0);let p=X.readPreset(await pd.current());await X.applyTone(pd,t,p);p=X.readPreset(await pd.current());const b0=JSON.stringify(X.snapState(p));for(const g in X.GOALS)for(const s of[.5,1.7]){const was=X.snapState(p),d=X.coach(g,p,s);if(!d.notes.length)empty.push(t.name+'/'+g);await X.applyState(pd,p,d.t);const live=X.readPreset(await pd.current());assert.deepEqual(X.snapState(live),X.snapState(p));await X.applyState(pd,p,was);cn++}assert.equal(JSON.stringify(X.snapState(X.readPreset(await pd.current()))),b0);const f=X.inspect(p);for(const k of f)if(k.fix)assert(k.fix().notes.length,k.title);console.log(t.name,'| check:',f.map(k=>k.title).join('; ')||'clean');const rt=X.toneFromPgp(X.toPgp(p,t.name,JSON.parse(fs.readFileSync('../presets/Brewster Lead.pgp'))));assert.deepEqual(rt.blocks.map(b=>b.m.sym),t.blocks.map(b=>b.m.sym));for(const o of['hb','ml'])X.fitTone({...t,pickup:o==='hb'?'ml':'hb'},o,'pa')}
+ console.log(cn,'coach runs applied and undone; no effect:',empty);const blank=X.blankPreset(),bp=X.readPreset(dev.blob(blank));console.log('blank:',X.inspect(bp).map(k=>k.title));assert.deepEqual(X.goalsFrom('less harsh, more sustain'),['harsh','sustain']);console.log(X.goalsFrom('warmer and wider'),X.goalsFrom('too much reverb'),X.goalsFrom('less gain'),X.goalsFrom('more bass'));await pd.recall(1,0);
+ await pd.save(5,'Test Save');assert.equal((await pd.names(1))[5],'Test Save');
+ assert.equal(await pd.stored(1,90),null);
+ const back=X.toneFromPreset(X.readPreset(await pd.stored(1,5)),'x');await pd.recall(1,0);let pr=X.readPreset(await pd.current());let r=await X.applyTone(pd,back,pr);assert.deepEqual(X.checkTone(back,r.plan,X.readPreset(await pd.current())),[]);
+ dev.turn(6,0,new Flt(.77));let ev=[];for(let i=0;i<20;i++){ev.push(...await pd.poll())}assert(ev.some(e=>e.t==='param'&&e.raw===6&&Math.abs(e.v.v-.77)<1e-6));
+ // channel out of step -> recovers
+ dev.wcur+=5;await pd.bypass(6,false);assert.equal(X.readPreset(await pd.current()).blocks[5].on,false);
+ // pedal refuses a model -> clear failure
+ await pd.recall(1,0);dev.failModel=X.BYSYM.get('HD2_AmpEssexA30').id;await assert.rejects(()=>X.applyTone(pd,tones.find(t=>/Hill/.test(t.name)),X.readPreset(pres&&dev.blob(dev.ed))),/would not load Essex A30/);
+ // every model and default can be displayed
+ let n=0;for(const m of X.MODELS.values())for(const p of m.params){if(p.def==null)continue;const s=X.show(p,X.wire(p,p.def));assert(s&&!/NaN|undefined|%[^ ]*[fd]/.test(s),m.sym+' '+p.key+' '+s);n++}
+ const dl=X.BYSYM.get('HD2_DelaySimpleDelayStereo');console.log(n,'displays ok;',dl.params.map((p,i)=>p.key+'='+X.show(p,X.wire(p,p.def))).join(', '));
+ for(const t of tones)for(const b of t.blocks)if('SyncSelect1'in b.params&&b.params.TempoSync1)console.log(t.name,b.m.name,X.show(b.m.params.find(p=>p.key==='SyncSelect1'),b.params.SyncSelect1),b.params.Time,'s @',t.tempo);
+ dev.transferIn=()=>Promise.reject(Error('unplugged'));
+ console.log('log:',logs);process.exit(0)
+})().catch(e=>{console.error(e);process.exit(1)});
