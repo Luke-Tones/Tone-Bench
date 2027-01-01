@@ -953,7 +953,7 @@ const ears=new Ears({heard(a){hearWords(a)},partial(t){$('#earS').textContent=t}
   fail(e){fail(Error({'not-allowed':'Allow the microphone for this page, then press Talk again.','service-not-allowed':'Voice is turned off in this browser. Use Chrome.','audio-capture':'No microphone was found.',network:'Voice needs an internet connection.'}[e]||'Voice stopped: '+e));$('#ear').hidden=true;$('#bTalk').classList.remove('on')}});
 function talk(always=false){try{if(ears.live&&ears.always===always){ears.stop();return}ears.start(always)}catch(e){fail(e)}}
 async function hearWords(alts){let list=alts;if(ears.always){list=alts.filter(a=>WAKE.test(a)).map(a=>a.replace(WAKE,''));if(!list.length){$('#earS').textContent='';return}}
-  const ctx={pr:S.pr,sel:S.sel,tones,songs};let c=null,t=list[0];for(const a of list){const r=understand(a,ctx);if(r&&r.do!=='unknown'){peds:allPeds(),c=r;t=a;break}c=c||r}
+  const ctx={peds:allPeds(),pr:S.pr,sel:S.sel,tones,songs};let c=null,t=list[0];for(const a of list){const r=understand(a,ctx);if(r&&r.do!=='unknown'){peds:allPeds(),c=r;t=a;break}c=c||r}
   log('voice: '+t+' > '+(c?c.do:'none'));$('#earS').textContent='“'+t+'”';
   if(!c){say('Heard “'+t+'”, but did not know what to change. Try “less harsh” or “turn on the delay”.');return}if(c.do==='unknown'){say(c.why);return}
   if(c.do==='stop'){ears.stop();return}if(S.busy||$('#dlg').open){say('Finish what is on screen first.');return}
