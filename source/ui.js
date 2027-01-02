@@ -1,4 +1,4 @@
-const VERSION='2027-01-01 d';loadCatalog(CATALOG);
+const VERSION='2027-01-01 e';loadCatalog(CATALOG);
 const $=s=>document.querySelector(s),el=(t,a={},...c)=>{const e=document.createElement(t);for(const[k,v]of Object.entries(a)){if(k.startsWith('on')&&typeof v==='function')e[k]=v;else if(v===true)e.setAttribute(k,'');else if(v!==false&&v!=null)e.setAttribute(k,v)}e.append(...c.filter(x=>x!=null));return e};
 const COL={Amp:'#e0a13a',Cab:'#b98a5a',Dist:'#e8684a',Dyn:'#d9cf4f',EQ:'#a9b3bb',Mod:'#5f9df0',Delay:'#5fc97a',Reverb:'#e87fae',Pitch:'#a884f0',Filter:'#a884f0',Wah:'#7f8ff2',Vol:'#4fc6b4','Send/Return':'#6ad3d0'};
 const KIND={Dist:'Drive',Dyn:'Compressor',Mod:'Modulation',Vol:'Volume','Send/Return':'FX loop'};
@@ -76,7 +76,7 @@ async function connect(demo){
   if(demo)dev=new MockDevice([blankPreset(),...tones.map(presetFromTone)]);
   else{
     if(!navigator.usb){await ask(PHONE?'This copy cannot use USB':'Open this in Chrome or Edge',PHONE?(/iPhone|iPad/i.test(navigator.userAgent)?'iPhones and iPads do not let web pages use USB. Use an Android phone or a computer.':'Android only allows USB when the program is opened in Chrome from a web address starting with https. A file opened from Downloads cannot connect.'):'This browser cannot talk to USB devices. Right-click the file, choose “Open with”, then pick Google Chrome or Microsoft Edge.',[['OK',1,1]]);return}
-    try{dev=await navigator.usb.requestDevice({filters:[{vendorId:0x0e41}]})}catch(e){if(e.name!=='NotFoundError')fail(e);else say('No pedal chosen. If the list was empty, see “Pedal not in the list?” below.');return}
+    const t0=performance.now();try{dev=await navigator.usb.requestDevice({filters:[{vendorId:0x0e41}]})}catch(e){if(e.name!=='NotFoundError')fail(e);else if(performance.now()-t0<150){log('usb list refused in '+Math.round(performance.now()-t0)+' ms');say('This browser does not show its list of USB devices.','bad');await ask('Use Chrome or Edge for this','This browser turned the pedal down without showing a list to choose from. Browsers built on Chrome, such as Shift, can do that. Open this page in Google Chrome or Microsoft Edge instead. Your songs here can come along: open Songs and press “Send list to another device”.',[['OK',1,1]])}else say('No pedal chosen. If the list was empty, see “Pedal not in the list?” below.');return}
   }
   const pd=new Pedal(dev,log);S.demo=!!demo;
   const ok=await work(demo?'Starting practice mode':'Connecting to your POD Go',async step=>{
