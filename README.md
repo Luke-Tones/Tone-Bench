@@ -1,8 +1,10 @@
 # Tone Bench
 
-A browser-based editor and tone coach for the Line 6 POD Go. No install needed.
+An editor and tone coach for the Line 6 POD Go. It runs in the browser, and can be installed as an app.
 
 **Open it:** https://luke-tones.github.io/Tone-Bench/ in Chrome or Edge on a computer, or Chrome on Android.
+
+**Install it:** open that address in Chrome and press **Install as an app**. It gets its own icon and window, and opens without the internet. It still runs on Chrome, so keep Chrome installed. New versions arrive by themselves when you open it online.
 
 > **Not yet tested on a real POD Go.** It has only run against a simulated pedal. Press **Back up** before changing anything.
 
@@ -35,6 +37,7 @@ A browser-based editor and tone coach for the Line 6 POD Go. No install needed.
 ## Files
 
 - `index.html`: the whole program
+- `manifest.webmanifest`, `sw.js`, `icons/`: what makes it installable and keeps an offline copy
 - `presets/`: every tone as a `.pgp` file for POD Go Edit (firmware 2.50)
 - `source/`: source code. `python3 source/build.py` rebuilds `index.html`; `cd source && node test.js` runs the tests
 
