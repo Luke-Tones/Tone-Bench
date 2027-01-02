@@ -7,6 +7,6 @@ F='note-fixer/';fp=open(F+'page.html').read();css=re.search('<style>(.*?)</style
 body=re.search('<body>(.*?)<script>',fp,re.S)[1]
 fu=open(F+'ui.js').read().replace("const $=i=>document.getElementById(i),","const $=i=>root.getElementById(i),",1)
 FX='{html:'+esc(json.dumps('<style>'+css+'</style>'+body))+',run(root){const DSP='+esc(json.dumps(open(F+'dsp.js').read()))+';'+fu+'\nreturn()=>{try{src?.stop()}catch{}if(ctx)stop()}}}'
-for k,v in{'CORE':open('core.js').read(),'MOCK':open('mock.js').read(),'COACH':open('coach.js').read(),'VOICE':open('voice.js').read(),'PEDALS':open('pedals.js').read(),'SNAPS':open('snaps.js').read(),'QR':open('qr.js').read(),'SHARE':open('share.js').read(),'CATALOG':esc(open('catalog.json').read()),'TONES':esc(json.dumps(t,separators=(',',':'))),'FIXER':FX,'UI':open('ui.js').read()}.items():h=h.replace('/*'+k+'*/',v)
+for k,v in{'CORE':open('core.js').read(),'MOCK':open('mock.js').read(),'COACH':open('coach.js').read(),'VOICE':open('voice.js').read(),'PEDALS':open('pedals.js').read(),'SNAPS':open('snaps.js').read(),'QR':open('qr.js').read(),'SHARE':open('share.js').read(),'MATCH':open('match.js').read(),'CATALOG':esc(open('catalog.json').read()),'TONES':esc(json.dumps(t,separators=(',',':'))),'FIXER':FX,'UI':open('ui.js').read()}.items():h=h.replace('/*'+k+'*/',v)
 open('../index.html','w').write(h);print(len(h))
 open('../note-fixer.html','w').write(fp.replace('/*DSP*/',esc(json.dumps(open(F+'dsp.js').read()))).replace('/*UI*/',open(F+'ui.js').read()))

@@ -12,6 +12,7 @@ A browser-based editor and tone coach for the Line 6 POD Go. No install needed.
 - 19 ready-made tones
 - Tone coach: say "less harsh, more sustain" and it makes the changes
 - Per-snapshot knobs: send any change to all snapshots or only one, see what differs, or let it tailor each snapshot for its job
+- Match a whole set to a preset of your own: every song takes its amp, cab, drive, compressor and EQ, and keeps its own delay, reverb, tempo and snapshots
 - Move the song list between a computer and a phone with a scan code or a link. The list travels inside the link, after the #, so it is not sent to the web server
 - Custom pedals: seven built-in pedals where each knob moves several settings, plus a maker for your own
 - Voice control: press Talk and say "turn on the delay" or "go to lead". Chrome's speech service may process the audio online
