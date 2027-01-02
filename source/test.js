@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
-const src=fs.readFileSync('core.js','utf8')+fs.readFileSync('mock.js','utf8')+fs.readFileSync('coach.js','utf8')+fs.readFileSync('voice.js','utf8')+fs.readFileSync('pedals.js','utf8')+fs.readFileSync('snaps.js','utf8')+`
-;globalThis.X={like,keyOf,canVary,viewSnap,scopeOnly,scopeAll,editEach,tailor,balance,whereIn,swapKeys,modelOf,roleOf,coachAll,withState,scanNames,Midi,Draft,PEDALS,findPedals,planPedal,makePedal,pedalVals,understand,loadCatalog,MODELS,BYSYM,toneFromPgp,toneFromPreset,readPreset,applyTone,checkTone,planTone,Pedal,MockDevice,blankPreset,presetFromTone,frame,mp,Flt,pack,unpack,show,wire,HS,WS,ES,OPEN_PRESETS,openObj,readEvent,GOALS,coach,inspect,goalsFrom,applyState,snapState,toPgp,fitTone,num};`;
+const src=fs.readFileSync('core.js','utf8')+fs.readFileSync('mock.js','utf8')+fs.readFileSync('coach.js','utf8')+fs.readFileSync('voice.js','utf8')+fs.readFileSync('pedals.js','utf8')+fs.readFileSync('snaps.js','utf8')+fs.readFileSync('share.js','utf8')+`
+;globalThis.X={packSongs,songsFrom,like,keyOf,canVary,viewSnap,scopeOnly,scopeAll,editEach,tailor,balance,whereIn,swapKeys,modelOf,roleOf,coachAll,withState,scanNames,Midi,Draft,PEDALS,findPedals,planPedal,makePedal,pedalVals,understand,loadCatalog,MODELS,BYSYM,toneFromPgp,toneFromPreset,readPreset,applyTone,checkTone,planTone,Pedal,MockDevice,blankPreset,presetFromTone,frame,mp,Flt,pack,unpack,show,wire,HS,WS,ES,OPEN_PRESETS,openObj,readEvent,GOALS,coach,inspect,goalsFrom,applyState,snapState,toPgp,fitTone,num};`;
 vm.runInThisContext(src);const X=globalThis.X;X.loadCatalog(JSON.parse(fs.readFileSync('catalog.json')));
 const h=b=>Buffer.from(b).toString('hex'),{mp,Flt}=X;
 (async()=>{
@@ -53,6 +53,13 @@ const h=b=>Buffer.from(b).toString('hex'),{mp,Flt}=X;
   await quiet();let got=await q.poll();assert(got.some(e=>e.t==='sync'),'asks for a fresh look');d.turn(6,0,new Flt(.33));got=[];for(let i=0;i<30&&!got.length;i++){skew+=50;got.push(...await q.poll())}assert(got.some(e=>e.t==='param'),'live updates work again');
   d.quirk={stick:2};assert.equal((await q.load(1,3)).slot,3);d.quirk={stick:9};await assert.rejects(()=>q.load(1,5),/did not switch/);d.quirk={};performance.now=P;console.log('bad-day pedal ok')}
  {const part=X.pack(new Map());assert.deepEqual(X.scanNames(Uint8Array.from(part)),[])}
+ // the song list survives the trip inside a link, and a bad link does no harm
+ {const N=tones.map(t=>t.name),L=[{title:'As It Is In Heaven',name:'As It Is Heaven',tone:'As It Is Heaven',bpm:115,snap:0,notes:'Key G',dst:20,dn:'As It Is Heaven'},{title:'Café “Ünïcode” 🎸 <b>x</b>',slot:7,preset:'Gospel Lead',bpm:72.5,snap:3,notes:''},{title:'Plain',slot:0,preset:'',bpm:120,snap:1,notes:'n'.repeat(140)}];
+  const s=await X.packSongs(L);assert.match(s,/^1z[\w-]+$/);assert.deepEqual(await X.songsFrom('https://x.y/z/#songs='+s,N),L);const big=Array.from({length:128},(_,i)=>({...L[2],title:'Song '+i,slot:i}));assert.equal((await X.songsFrom('#songs='+await X.packSongs(big),N)).length,128);
+  const raw=async rows=>X.songsFrom('#songs=1j'+Buffer.from(JSON.stringify(rows)).toString('base64url'),N);
+  assert.deepEqual(await raw([['A',9999,7,5,300,1,'No such tone'],['B',-5,'2',null,4.5],[1],null,'x',['  C  ','abc',2,'ok',5,'P',null,null,999,'q'],['D',80,0,'',null,null,N[0]]]),[{title:'C',bpm:120,snap:2,notes:'ok',slot:5,preset:'P'},{title:'D',bpm:80,snap:0,notes:'',tone:N[0],name:N[0]}]);
+  for(const b of['','hello','https://luke-tones.github.io/Tone-Bench/','#songs=1zAAAA','#songs=1z'+s.slice(2,40),'#songs=1jW10','#songs=1je30','#songs=9z'+s])await assert.rejects(()=>X.songsFrom(b,N),/link/,b);
+  await assert.rejects(async()=>X.songsFrom('#songs='+await X.packSongs(Array.from({length:6000},()=>({...L[2],title:'x'.repeat(60)}))),N),/damaged/);console.log('song links ok, five songs make',(await X.packSongs(big.slice(0,5))).length,'characters')}
  // ---- per-snapshot knobs ----
  {const g=(s,f)=>assert.equal(h(f),s.replace(/ /g,'')); // frames captured from POD Go Edit 2.50
   g('25000018 8010ed03 00380004 3d2d0000 01000600 15000000 8366cd03f064256586 6203 1dc3 1a00 1c00 4a0b 4700 000000',X.frame('write',6,0x38,4,0x2d3d,mp(102,1008,100,37,101,mp(98,3,29,true,26,0,28,0,74,11,71,0))));
