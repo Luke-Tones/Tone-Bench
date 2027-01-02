@@ -102,7 +102,7 @@ W='2x12BlueBell'
 std('As It Is Heaven',115,comp(-30.0,3.5),tee(.36,.6),(A+'EssexA30',dict(Drive=.4,Bass=.4,Cut=.62,Treble=.54,ChVol=.8)),cab(W,105.0,7600.0),dly(115,.75,8,.2,.25),plate(.38,.16),[('VERSE',[2,9]),('CHORUS',[2,3,9]),('BRIDGE',[2,8,9]),('LEAD',[2,3,7,8,9])])
 std('This I Believe',71,tee(.34,.58),mino(.45,.62),(A+'EssexA30',dict(Drive=.42,Bass=.42,Cut=.62,Treble=.5,ChVol=.78)),cab(W,105.0,7500.0),vdig(71,.34,.4),plate(.62,.26),[('VERSE',[8,9]),('RIFF',[2,7,8,9]),('CHORUS',[2,8,9]),('BRIDGE',[2,3,8,9])])
 std('How Great',58,tee(.32,.58),mino(.48,.62),(A+'MatchstickCh1',dict(Ch1Drive=.42,Bass=.42,Cut=.62,Treble=.45,ChVol=.82)),cab('2x12MatchH30',105.0,7400.0),dly(58,.75,8,.28,.36),gany(.66,.3),[('VERSE',[8,9]),('HOOK',[2,7,8,9]),('CHORUS',[2,8,9]),('BIG',[2,3,8,9])])
-std('God With Us',68,swell,mino(.36,.6),(A+'USDeluxeNrm',dict(Drive=.42,Bass=.4,Mid=.54,Treble=.5,ChVol=.9)),cab('1x12USDeluxe',105.0,7400.0),tape(68,.75,8,.3,.42),gany(.66,.32),[('VERSE',[8,9]),('CHORUS',[3,8,9]),('BUILD',[3,7,8,9]),('SWELL',[2,8,9])])
+std('God With Us',68,comp(-30.0,3.5),tee(.36,.6),(A+'EssexA30',dict(Drive=.4,Bass=.4,Cut=.62,Treble=.54,ChVol=.8)),cab(W,105.0,7600.0),tape(68,.75,8,.32,.44),gany(.74,.38),[('VERSE',[2,8,9]),('CHORUS',[2,3,8,9]),('BUILD',[2,3,7,8,9]),('MELODY',[2,7,8,9])])
 std('All Glory',94,swell,mino(.46,.64),(A+'BritJ45Nrm',dict(Drive=.42,Bass=.4,Mid=.7,Treble=.58,ChVol=.64)),cab('4x12Greenback25',105.0,7300.0),dly(94,.75,8,.22,.3),plate(.58,.24),[('VERSE',[8,9]),('SWELL',[2,8,9]),('CHORUS',[3,9]),('BIG',[3,7,8,9])])
 for n,c in(('As It Is Heaven',(6,5,8,2)),('This I Believe',(6,2,5,8)),('How Great',(6,2,5,8)),('God With Us',(6,5,2,8)),('All Glory',(6,8,5,2))):
     d=json.load(open(O+n+'.pgp'))
